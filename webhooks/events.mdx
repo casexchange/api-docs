@@ -79,16 +79,27 @@ Delivered as `data` on `additional_party.created`, `.updated`, `.settled`, `.res
 |---|---|---|
 | `id` | uuid | The additional party entry. |
 | `payerName` | string | Name of the payer. |
-| `payerType` | string | The kind of payer. |
-| `outcome` | string | Where the entry stands: open, settled, lost or no longer pursuing. |
+| `payerType` | string | The kind of payer: `insurance_uim`, `insurance_liability`, `individual` or `other`. |
+| `outcome` | string | Where the entry stands: `open`, `won_settled`, `lost` or `no_longer_pursuing`. |
 | `settlementAmount` | number, nullable | Settlement amount; `null` until settled. |
 | `attorneyFees` | number, nullable | Attorney fees on the settlement. |
-| `clientFeeAgreementPercentage` | number, nullable | The client's fee agreement percentage. |
+| `clientFeeAgreementPercentage` | number, nullable | The client's fee agreement as a fraction between 0 and 1 (`0.33` is 33%). Not a whole percent. |
 | `settlementDate` | date, nullable | When the entry settled. |
 | `feeWaivedAt` | date-time, nullable | When the sending firm waived the referral fee; `null` if not waived. |
-| `invoice` | object, nullable | The entry's referral fee invoice: `id`, `status`, `amountCents`, `referralFeePercentage`. `null` when there is none. |
+| `invoice` | object, nullable | The entry's referral fee invoice. `null` when there is none. See below. |
 | `createdAt` | date-time | When the entry was created. |
 | `updatedAt` | date-time | When the entry last changed. |
+
+`invoice` has these fields:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | uuid | The invoice. |
+| `status` | string | The Xchange Pay invoice status, in upper case: `DRAFT`, `PENDING`, `PROCESSING`, `COMPLETED`, `FAILED`, `VOIDED`, `REFUNDED` or `COMPLETED_MANUALLY`. |
+| `amountCents` | integer | The invoice amount in cents. |
+| `referralFeePercentage` | number | A whole percent: `30` is 30%. |
+
+Amounts such as `settlementAmount` and `attorneyFees` are dollars; only `invoice.amountCents` is cents.
 
 ### `AdditionalPartyTombstone`
 
@@ -98,7 +109,7 @@ Delivered as `data` on `additional_party.deleted`.
 |---|---|---|
 | `id` | uuid | The entry that was deleted. |
 | `payerName` | string | Name of the payer. |
-| `payerType` | string | The kind of payer. |
+| `payerType` | string | The kind of payer: `insurance_uim`, `insurance_liability`, `individual` or `other`. |
 
 ## Status vocabulary
 
@@ -110,6 +121,8 @@ Two normalizations apply:
 
 - The legacy `received` status is published as `under_evaluation`.
 - Private terminated and exhausted categorizations are published as `rejected`.
+
+`invoice.status` in `AdditionalPartyData` is the one exception: it is the upper-case Xchange Pay invoice status (for example `COMPLETED`), not part of this vocabulary.
 
 See [Case Lifecycle](/concepts/cases) for what each status means and which transitions are allowed.
 
