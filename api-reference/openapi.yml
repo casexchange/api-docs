@@ -2541,9 +2541,9 @@ components:
           format: date-time
           nullable: true
           description: >-
-            When the sending firm's auto-expire deadline will move the referral to `expired` if the receiving firm has
-            not met the rule: acknowledging the referral for standard referrals, or signing or rejecting it for the case
-            types the sending firm lists; null when no deadline is running. Visible to both firms, including while SENT.
+            When the sending firm's auto-expire deadline will move the referral to `expired` unless the receiving firm
+            acknowledges it first. A deadline runs only while the referral is `sent` and not a successful warm transfer;
+            null otherwise (including once it is acknowledged or moves to any other status). Visible to both firms.
         autoWithdrawExtensionsRemaining:
           type: integer
           nullable: true
@@ -8439,7 +8439,8 @@ paths:
       summary: Create or update an outbound relationship
       description: >-
         Creates an outbound relationship request to the target firm (status `pending` until the target accepts) or, if
-        one already exists, updates the supplied fields. Only provided fields are written; `null` clears a field.
+        one already exists, updates the supplied fields. Only provided fields are written; `null` clears a field. When
+        the target firm had already asked to join your private network, the new relationship is `active` at once.
 
 
         Errors: `400 self_relationship` when `firmId` is the caller; `400 global_testing_firm_relationship_not_allowed`
@@ -8590,8 +8591,10 @@ paths:
       summary: Update or accept/reject an inbound relationship
       description: >-
         Updates the caller-side fields of an existing inbound relationship. Set `status` to `active` to accept a pending
-        request or `inactive` to decline/deactivate it. At least one field is required. Returns `404
-        relationship_not_found` when no inbound relationship exists. Requires a firm-scoped API key and STANDARD tier.
+        request or `inactive` to decline/deactivate it. An inactive relationship can't be set back to `active` (`409
+        relationship_not_pending`): the other firm has to invite yours again. At least one field is required. Returns
+        `404 relationship_not_found` when no inbound relationship exists. Requires a firm-scoped API key and STANDARD
+        tier.
       tags:
         - Network
       security: *ref_40
@@ -8639,6 +8642,9 @@ paths:
         "403": *ref_76
         "404":
           description: Firm or relationship not found (`firm_not_found`, `relationship_not_found`)
+          content: *ref_38
+        "409":
+          description: The relationship is not pending (`relationship_not_pending`)
           content: *ref_38
   /external-links/list:
     get:
@@ -12955,7 +12961,10 @@ paths:
     get:
       operationId: getDashboard
       summary: Get dashboard analytics
-      description: Returns high-level referral analytics for the caller's firm.
+      description: >-
+        Returns high-level referral analytics for the caller's firm. Received counts leave out the firm's own
+        self-referrals (the same firm sending and receiving), and no count includes a referral on an archived case,
+        matching the case lists.
       tags:
         - Analytics
       security: *ref_40
@@ -12981,7 +12990,10 @@ paths:
     get:
       operationId: getCaseAnalytics
       summary: Get case analytics
-      description: Returns case-level analytics, optionally filtered by referral date, signed date, case type and jurisdiction.
+      description: >-
+        Returns case-level analytics, optionally filtered by referral date, signed date, case type and jurisdiction.
+        Received counts leave out the firm's own self-referrals (the same firm sending and receiving), and no count
+        includes a referral on an archived case, matching the case lists.
       tags:
         - Analytics
       security: *ref_40
@@ -13152,7 +13164,8 @@ paths:
         Extended analytics for referrals the caller's firm has RECEIVED: KPIs, stage breakdown, pipeline, trends,
         outcome distributions, top sending firms, and warm-transfer metrics (partner firms in
         `warmTransfer.byPartnerFirm` are sending firms). Supports the shared extended-analytics query filters (date
-        ranges, case type, jurisdiction, tz).
+        ranges, case type, jurisdiction, tz). Like the received case list, the counts leave out the firm's own
+        self-referrals (the same firm sending and receiving) and referrals on an archived case.
       tags:
         - Analytics
       security: *ref_40
@@ -13201,7 +13214,10 @@ paths:
     get:
       operationId: getHomepageAnalytics
       summary: Get homepage analytics
-      description: The summary metrics shown on the CaseXchange homepage for the caller's firm.
+      description: >-
+        The summary metrics shown on the CaseXchange homepage for the caller's firm. Received counts leave out the
+        firm's own self-referrals (the same firm sending and receiving), and no count includes a referral on an archived
+        case, matching the case lists.
       tags:
         - Analytics
       security: *ref_40
@@ -14437,12 +14453,12 @@ paths:
         application/pdf, application/msword, application/vnd.openxmlformats-officedocument.wordprocessingml.document,
         application/vnd.ms-excel, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,
         application/vnd.ms-powerpoint, application/vnd.openxmlformats-officedocument.presentationml.presentation,
-        text/plain, text/csv, application/rtf, image/jpeg, image/png, image/gif, image/bmp, image/tiff, image/svg+xml,
-        application/zip, application/x-rar-compressed (many clients default to application/octet-stream, which is
-        refused); the file content must match it. Restricted-access practices may upload to the case but not attach to
-        an appointment. Notifies the other side of the case. A practice key upload also fires the document.uploaded
-        webhook to that practice's own subscriptions; a firm key upload fires no webhook. Idempotent on externalId: 201
-        on create, 200 with meta.replayed=true on a replay of the same upload.
+        text/plain, text/csv, application/rtf, text/rtf, image/jpeg, image/png, image/gif, image/bmp, image/tiff,
+        image/svg+xml, application/zip, application/x-rar-compressed (many clients default to application/octet-stream,
+        which is refused); the file content must match it. Restricted-access practices may upload to the case but not
+        attach to an appointment. Notifies the other side of the case. A practice key upload also fires the
+        document.uploaded webhook to that practice's own subscriptions; a firm key upload fires no webhook. Idempotent
+        on externalId: 201 on create, 200 with meta.replayed=true on a replay of the same upload.
       tags:
         - MedEx Documents
       security: *ref_40
