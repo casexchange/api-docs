@@ -609,13 +609,14 @@ Upload documents with `POST /med-cases/{caseId}/documents`, as described in [Med
 | `prescription` | A copy of a prescription |
 | `claim_form` | A claim form: CMS-1500, HCFA or UB-04 |
 
-The upload also takes three optional form fields, which work for every practice:
+The upload also takes four optional form fields, which work for every practice:
 
 | Field | What it does |
 |---|---|
 | `externalId` | The same [idempotency](#idempotency) rules as the ledger. Here, "the same content" means the same case, `category`, `appointmentId`, `note` and replaced document, and the same file bytes, compared by SHA-256. A replay returns `200` with `"replayed": true` and doesn't store the file again |
 | `supersedesDocumentId` | Marks an earlier document as replaced by this one. See below |
 | `notify` | `"true"` (the default) or `"false"`. `"false"` skips the email notifications about the upload, and nothing else: the case history entry and the `document.uploaded` webhook still happen |
+| `completesRecordsRequest` | `"true"` or `"false"`: whether the upload answers a firm's open request for your records on the case. `prescription` and `claim_form` uploads never answer one, and `"true"` with them returns `400 category_cannot_answer`. See [Records requests](/api-reference/examples/records-requests#answer-with-an-upload) |
 
 ### Upload a claim form and link it to the fill
 
