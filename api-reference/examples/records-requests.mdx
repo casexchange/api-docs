@@ -75,9 +75,9 @@ Each cancellation sends the practice an email and the `records_request.cancelled
 | Request created | Email and `records_request.created` webhook | Nothing (it made the request) |
 | Reminder | Email and `records_request.reminder` webhook | Nothing |
 | Request cancelled | Email and `records_request.cancelled` webhook | Nothing |
-| Request answered (upload or no records) | Nothing (it answered) | Email to the person who made the request in the web app, and to the firm's recipients for records request updates |
+| Request answered (upload or no records) | Nothing (it answered) | Email to the person who made the request in the web app, if they are still at the firm handling the case, and to that firm's recipients for records request updates |
 
-The practice's emails go to the people it chose for records request notifications, or to its administrators when it chose nobody. There are **no firm webhooks** for records requests: a firm's integration finds answers by reading the requests (see [Track the answer](#track-the-answer)). The webhook bodies are on [Med Xchange records requests](/webhooks/events#med-xchange-records-requests) in the event catalog.
+The practice's emails go to the people it chose for records request notifications, or to its administrators when it chose nobody. The firm's recipients for records request updates are set with the `records_request_update` alert type in `GET` and `PUT /notifications/preferences`, which every firm has. A request made with an API key has no person behind it, so for those only the firm's recipients are emailed. There are **no firm webhooks** for records requests: a firm's integration finds answers by reading the requests (see [Track the answer](#track-the-answer)). The webhook bodies are on [Med Xchange records requests](/webhooks/events#med-xchange-records-requests) in the event catalog.
 
 ---
 
@@ -85,14 +85,33 @@ The practice's emails go to the people it chose for records request notification
 
 | Endpoint | Tier | Firm key (`cxp_`) | Provider key (`cxpp_`) |
 |---|---|---|---|
-| `GET /med-cases/{caseId}/records-requests` | `read_only` | Every request on the firm's own case | Only your own practice's requests on the case |
-| `POST /med-cases/{caseId}/records-requests` | `standard` | Yes, on the firm's own cases | No (`403 wrong_scope`) |
-| `GET /records-requests/{id}` | `read_only` | Yes, for the firm's own requests | No (`403 wrong_scope`). List the case's requests instead |
-| `POST /records-requests/{id}/cancel` | `standard` | Yes, for the firm's own open requests | No (`403 wrong_scope`) |
-| `POST /records-requests/{id}/no-records` | `standard` | No (`403 wrong_scope`) | Yes, for requests made to your practice |
+| `GET /med-cases/{caseId}/records-requests` | `read_only` | Every request on a case the firm handles | Only your own practice's requests, on a case your key can open |
+| `POST /med-cases/{caseId}/records-requests` | `standard` | Yes, on cases the firm handles. [Rate limited](#rate-limit-on-create-and-cancel) | No (`403 wrong_scope`) |
+| `GET /records-requests/{id}` | `read_only` | Yes, on cases the firm handles | No (`403 wrong_scope`). List the case's requests instead |
+| `POST /records-requests/{id}/cancel` | `standard` | Yes, for open requests on cases the firm handles. [Rate limited](#rate-limit-on-create-and-cancel) | No (`403 wrong_scope`) |
+| `POST /records-requests/{id}/no-records` | `standard` | No (`403 wrong_scope`) | Yes, for requests made to your practice, on a case your key can open |
 | `POST /med-cases/{caseId}/documents` with `completesRecordsRequest` | `standard` | The field is ignored | Yes. See [Answer with an upload](#answer-with-an-upload) |
 
 A `read_only` key that tries a write gets `403 insufficient_tier`. Keys that are neither firm nor provider keys get `403 wrong_scope` on every records request endpoint.
+
+- **Firm keys** act on the requests of the cases their firm **handles now**. If a case moves to another firm, its requests, including ones the first firm sent, move with it: the new firm can read and cancel them, and the first firm gets `404`.
+- **Provider keys** must be able to open the case, the same rule as in the web app: your practice created the case, or has a referral on it that isn't archived. Otherwise listing the case's requests or answering "no records" returns `404 not_found`. A practice whose only referral on the case was archived no longer sees its requests there, unless it created the case.
+
+### Rate limit on create and cancel
+
+Creating and cancelling a request each email the practice and send it a webhook, so together they have their own limit: **10 per API key in any 60 seconds**, counting creates and cancels together. This applies on top of the [general rate limits](/api-reference/overview#rate-limiting). Over it, the call returns `429` with a `Retry-After` header giving the seconds to wait, and nothing is created or cancelled:
+
+```json
+{
+  "error": {
+    "code": "records_requests_rate_limit_exceeded",
+    "message": "Records requests rate limit exceeded. Maximum 10 creates and cancels per minute. Retry after 42s."
+  },
+  "meta": { "requestId": "req_9c0d1e2f3a4b5c6d7e8f9a0b", "timestamp": "2026-11-02T14:25:18.000Z" }
+}
+```
+
+Every create and cancel call made with a `standard` or `full` key counts, including one that is refused (`400`, `404`, `409` or `422`) and a repeat create that returns the open request (`200`, `meta.existing: true`). Listing, reading and answering "no records" don't count.
 
 ---
 
@@ -110,7 +129,7 @@ Every endpoint returns requests in this shape:
 | `status` | string | `open`, `fulfilled`, `no_records` or `cancelled` |
 | `source` | string | Where the request was made: `web` (the web app), `api` (the public API) or `litify_closeout` (created automatically from a records task in the firm's case-management system) |
 | `requestedAt` | date-time | When the request was made |
-| `requestedBy` | string | Who made it: a person's name, `API key: <key name>`, or `Med Xchange (Litify)` for a request created automatically |
+| `requestedBy` | string | Who made it. See [Who `requestedBy` names](#who-requestedby-names) |
 | `answeredAt` | date-time, nullable | When the practice answered |
 | `answerKind` | string, nullable | `upload` or `no_records` |
 | `answerDocumentId` | uuid, nullable | The document that answered the request, when `answerKind` is `upload`. It is the document's `id` in `GET /med-cases/{caseId}/documents` |
@@ -118,6 +137,14 @@ Every endpoint returns requests in this shape:
 | `cancelledAt` | date-time, nullable | When the request was cancelled |
 | `cancelReason` | string, nullable | `firm`, `referral_ended`, `case_archived` or `litify_task_closed`. See [Automatic cancellation](#automatic-cancellation) |
 | `overdue` | boolean | `true` while the request is `open` and 14 days old or more |
+
+### Who `requestedBy` names
+
+| The request was made | A firm key sees | A provider key sees |
+|---|---|---|
+| By a person, in the web app | The person's name | The person's name, or `Referral Team` if the firm hides its senders' names from practices |
+| With a firm's API key | `API key: <key name>` | The firm's name. Never the key's name |
+| Automatically, from a records task in the firm's case-management system | `Med Xchange (Litify)` | `Med Xchange (Litify)` |
 
 ---
 
@@ -215,7 +242,7 @@ The examples follow a firm asking a physical therapy practice for its records on
   </Step>
 
   <Step title="Cancel a request you no longer need">
-    Only an `open` request can be cancelled.
+    Only an `open` request can be cancelled. Cancels share the [rate limit](#rate-limit-on-create-and-cancel) with creates.
 
     ```bash
     curl -X POST "https://api.casexchange.com/api/public/v1/records-requests/8e3f1a2b-5c6d-4e7f-9a0b-1c2d3e4f5a6b/cancel" \
@@ -288,7 +315,7 @@ The person who made the request in the web app, and the firm's recipients for re
   </Step>
 
   <Step title="List the requests made to you on a case">
-    A provider key sees only your own practice's requests on the case, newest first. Another practice's requests are never listed, and a case with no requests to you returns an empty list.
+    A provider key sees only your own practice's requests on the case, newest first. Another practice's requests are never listed. A case your key can open but with no requests to you returns an empty list; a case your key can't open returns `404` (see [Who can call what](#who-can-call-what)).
 
     ```bash
     curl "https://api.casexchange.com/api/public/v1/med-cases/0b6c3f9e-2d41-4a7e-9c55-1f2e3d4c5b6a/records-requests" \
@@ -377,11 +404,12 @@ Errors use the standard envelope with `error.code` and `error.message`. See [Err
 | `400` | `category_cannot_answer` | An upload sent `completesRecordsRequest=true` with a category that never answers a request |
 | `403` | `insufficient_tier` | A `read_only` key tried to create, cancel or answer |
 | `403` | `wrong_scope` | The wrong kind of key: a provider key creating, reading by ID or cancelling, or a firm key answering "no records" |
-| `404` | `not_found` | The case or request doesn't exist, **or it belongs to another firm or practice**. You can't tell the two apart |
+| `404` | `not_found` | The case or request doesn't exist, **or it belongs to another firm or practice**. You can't tell them apart. For a provider key, also a case your key can't open: no referral to your practice on it that isn't archived |
 | `409` | `not_open` | Cancelling or answering a request that is already `fulfilled`, `no_records` or `cancelled` |
 | `422` | `provider_not_on_case` | The practice has no qualifying referral on the case. See [Who can be asked](#who-can-be-asked) |
 | `422` | `case_archived` | The case is archived, so no records can be requested on it |
-| `429` | `rate_limit_exceeded` | Over the rate limit. Wait for `Retry-After` |
+| `429` | `records_requests_rate_limit_exceeded` | More than 10 creates and cancels in 60 seconds with one key. See [Rate limit on create and cancel](#rate-limit-on-create-and-cancel). Wait for `Retry-After` |
+| `429` | `rate_limit_exceeded` | Over the general rate limit. Wait for `Retry-After` |
 
 ```json
 {
