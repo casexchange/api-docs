@@ -7,7 +7,7 @@ sidebarTitle: "Event catalog"
 
 ## How to read this page
 
-A firm subscription receives 13 business events plus one synthetic `webhook.test` event. There is no per-subscription event filter: every active subscription receives every event your firm is entitled to, so branch on the `event` field (or the `X-CaseXchange-Event` header) and route from there.
+A firm subscription receives 13 business events plus one synthetic `webhook.test` event. Six more `additional_party.*` events exist but are [opt-in per firm](#additional-party-events-opt-in). There is no per-subscription event filter: every active subscription receives every event your firm is entitled to, so branch on the `event` field (or the `X-CaseXchange-Event` header) and route from there.
 
 <Note>
   This page covers **firm** subscriptions, except for [Med Xchange records requests](#med-xchange-records-requests) below. A subscription created with a medical provider key (`cxpp_`) receives the MedEx event catalogue instead, as bare payloads: see [Webhooks for providers](/api-reference/examples/medex-providers#webhooks-for-providers) and, for pharmacies, [Pharmacy integrations](/api-reference/examples/medex-pharmacy-integrations#webhooks).
@@ -38,6 +38,12 @@ The `data` schema names below (`CaseSnapshot`, `StatusChangeData`, `NoteData`, .
 | `document.uploaded` | `sent`, `received` | no | never | `DocumentData` | The case's sending firm (the case owner) — not necessarily the uploader — plus each counterparty whose hop still grants document access. |
 | `document.deleted` | `sent`, `received` | no | never | `DocumentTombstone` | The case's sending firm (the case owner) — not necessarily the uploader — plus each counterparty whose hop still grants document access. |
 | `case.rated` | `sent` | no | never | `CaseRatingData` | Owning firm only, always. |
+| `additional_party.created` | `sent`, `received` | no | never | `AdditionalPartyData` | Opt-in firms only. Sending firm, and the receiving firm once it has acknowledged. |
+| `additional_party.updated` | `sent`, `received` | no | the changed payer fields, or `["invoice"]` | `AdditionalPartyData` | Opt-in firms only. Same as `additional_party.created`. |
+| `additional_party.settled` | `sent`, `received` | no | never | `AdditionalPartyData` | Opt-in firms only. Same as `additional_party.created`. |
+| `additional_party.resolved` | `sent`, `received` | no | never | `AdditionalPartyData` | Opt-in firms only. Same as `additional_party.created`. |
+| `additional_party.fee_waived` | `sent`, `received` | no | never | `AdditionalPartyData` | Opt-in firms only. Same as `additional_party.created`. |
+| `additional_party.deleted` | `sent`, `received` | no | never | `AdditionalPartyTombstone` | Opt-in firms only. Same as `additional_party.created`. |
 | `webhook.test` | n/a | n/a | n/a | none (not an envelope) | The subscription you called `POST /webhooks/{id}/test` on. |
 
 Notes on the table:
@@ -47,6 +53,63 @@ Notes on the table:
 - `referral.accepted` is normally the first unmasked delivery a receiving firm gets. If an administrator or an integration made the transition without the receiving firm acknowledging, it stays masked. An administrator override such as `sent` to `signed` arrives as `case.status_changed`, not `referral.accepted`, and does not unmask.
 - `document.uploaded` and `document.deleted` are stricter than case content: document access ends at `closed`, where `case.updated` and `note.*` keep flowing. Fee-agreement documents produce no event.
 - `case.rated` is the only way to observe a tier. The case snapshot carries no `tier` field, and a receiving firm never receives this event.
+
+## Additional party events (opt-in)
+
+An additional party is an extra payer on a referral, such as a UIM carrier. Its six events are **off** unless CaseXchange switches your firm on, so a subscription receives none of them by default. To turn them on, ask CaseXchange API Support.
+
+For a firm that is switched on, the sending firm receives them, and the receiving firm receives them once it has acknowledged the referral.
+
+- `additional_party.created`: an additional party was added to a referral.
+- `additional_party.updated`: the payer details changed, or the entry's referral fee invoice was paid, failed, refunded or voided.
+- `additional_party.settled`: the entry was settled, or its settlement amounts were corrected.
+- `additional_party.resolved`: the entry was marked lost or no longer pursuing, or moved back to open.
+- `additional_party.fee_waived`: the sending firm waived the entry's referral fee.
+- `additional_party.deleted`: an entry recorded by mistake was deleted. The data is an `AdditionalPartyTombstone`.
+
+`changedFields` appears only on `additional_party.updated`. It lists the payer fields that changed (`payerName`, `payerType`), or `["invoice"]` when the entry's invoice was paid, failed, refunded or voided. An edit that changes none of those sends no event.
+
+The events carry the entry that changed. To see every entry on a referral, re-read with `GET /referrals/{id}/additional-parties`.
+
+### `AdditionalPartyData`
+
+Delivered as `data` on `additional_party.created`, `.updated`, `.settled`, `.resolved` and `.fee_waived`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | uuid | The additional party entry. |
+| `payerName` | string | Name of the payer. |
+| `payerType` | string | The kind of payer: `insurance_uim`, `insurance_liability`, `individual` or `other`. |
+| `outcome` | string | Where the entry stands: `open`, `won_settled`, `lost` or `no_longer_pursuing`. |
+| `settlementAmount` | number, nullable | Settlement amount; `null` until settled. |
+| `attorneyFees` | number, nullable | Attorney fees on the settlement. |
+| `clientFeeAgreementPercentage` | number, nullable | The client's fee agreement as a fraction between 0 and 1 (`0.33` is 33%). Not a whole percent. |
+| `settlementDate` | date, nullable | When the entry settled. |
+| `feeWaivedAt` | date-time, nullable | When the sending firm waived the referral fee; `null` if not waived. |
+| `invoice` | object, nullable | The entry's referral fee invoice. `null` when there is none. See below. |
+| `createdAt` | date-time | When the entry was created. |
+| `updatedAt` | date-time | When the entry last changed. |
+
+`invoice` has these fields:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | uuid | The invoice. |
+| `status` | string | The Xchange Pay invoice status, in upper case: `DRAFT`, `PENDING`, `PROCESSING`, `COMPLETED`, `FAILED`, `VOIDED`, `REFUNDED` or `COMPLETED_MANUALLY`. |
+| `amountCents` | integer | The invoice amount in cents. |
+| `referralFeePercentage` | number | A whole percent: `30` is 30%. |
+
+Amounts such as `settlementAmount` and `attorneyFees` are dollars; only `invoice.amountCents` is cents.
+
+### `AdditionalPartyTombstone`
+
+Delivered as `data` on `additional_party.deleted`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | uuid | The entry that was deleted. |
+| `payerName` | string | Name of the payer. |
+| `payerType` | string | The kind of payer: `insurance_uim`, `insurance_liability`, `individual` or `other`. |
 
 ## Status vocabulary
 
@@ -58,6 +121,8 @@ Two normalizations apply:
 
 - The legacy `received` status is published as `under_evaluation`.
 - Private terminated and exhausted categorizations are published as `rejected`.
+
+`invoice.status` in `AdditionalPartyData` is the one exception: it is the upper-case Xchange Pay invoice status (for example `COMPLETED`), not part of this vocabulary.
 
 See [Case Lifecycle](/concepts/cases) for what each status means and which transitions are allowed.
 
