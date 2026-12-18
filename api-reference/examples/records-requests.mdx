@@ -1,0 +1,431 @@
+---
+title: "Records requests"
+description: "A law firm asks a practice on a MedEx case for its medical records, and the practice answers with an upload or with \"no records\""
+icon: "file-medical"
+---
+
+A law firm can ask a medical practice that treats its client for the practice's medical records on a **Med Xchange (MedEx)** case. The request is free. The practice answers by uploading the records to the case, or by saying it has no records for the patient, and the firm sees the answer on the request.
+
+This page is for both sides:
+
+- **Law firms** create, list, read and cancel requests with a firm key (`cxp_`). See [For law firms](#for-law-firms).
+- **Practices** list the requests made to them and answer them with a provider key (`cxpp_`). See [For practices](#for-practices). If you haven't integrated with MedEx before, read [MedEx for medical providers](/api-reference/examples/medex-providers) first.
+
+**Base URL:** `https://api.casexchange.com/api/public/v1`
+
+**Authentication:** pass your key in the `X-API-Key` header on every request. Responses use the standard envelope described in [Response Format](/api-reference/response-format).
+
+Field-by-field request and response schemas live in the API tab under **Endpoints → MedEx Records Requests**. This page explains how those endpoints fit together.
+
+---
+
+## How a request works
+
+### Who can be asked
+
+A firm asks **one practice on one case**. The practice must have a referral on the case that isn't archived and is in one of these statuses:
+
+- `accepted`, `in_treatment`, `treatment_complete` or `closed`
+- `unreachable` or `exhausted`, if treatment had started before
+
+A practice whose referral is `sent`, `under_review`, `rejected` or `withdrawn` can't be asked, and neither can a practice with no referral on the case. Creating a request for one returns `422 provider_not_on_case`.
+
+### One open request per case and practice
+
+A practice has at most one open request on a case. If you create a request while one is already open for that practice and case, nothing new is created or sent: you get the open request back with `200` and `meta.existing: true`. See [Asking twice](#asking-twice).
+
+### What the firm asks for
+
+`details` is free text, up to 2,000 characters. Leave it out, or send it blank, to ask for **all medical records on the case**. It is then `null` on the request.
+
+### Statuses
+
+| `status` | Meaning |
+|---|---|
+| `open` | Waiting for the practice to answer |
+| `fulfilled` | The practice answered with an upload. `answerDocumentId` names the document |
+| `no_records` | The practice said it has no records for this patient. `noRecordsNote` holds its note, if it wrote one |
+| `cancelled` | The firm cancelled it, or it was cancelled automatically. `cancelReason` says why |
+
+Only an `open` request can be answered or cancelled. `fulfilled`, `no_records` and `cancelled` are final.
+
+**Overdue.** `overdue` is `true` while a request is `open` and 14 days or more have passed since `requestedAt`. It isn't a separate status: the request is still `open`.
+
+### Reminders
+
+While a request is open, the practice is reminded about every 3 days, by email and with the `records_request.reminder` webhook. Reminders go out in a daily run, so the gap can be a little more than 3 days. They stop 30 days after the request was made. The request then stays `open` (and `overdue`) until the practice answers or the firm cancels it.
+
+### Automatic cancellation
+
+A request is cancelled without anyone calling `cancel` when it can no longer be answered:
+
+| `cancelReason` | Why |
+|---|---|
+| `firm` | The firm cancelled it, in the web app or with `POST /records-requests/{id}/cancel` |
+| `referral_ended` | The practice's referral stopped qualifying: it was withdrawn, or became `unreachable` or `exhausted` before treatment started. A request stays open if the practice still has another qualifying referral on the case |
+| `case_archived` | The case was archived |
+| `litify_task_closed` | The task in the firm's case-management system that created the request automatically was closed. This applies only to requests with `source: "litify_closeout"` |
+
+Each cancellation sends the practice an email and the `records_request.cancelled` webhook.
+
+### Who hears about what
+
+| Event | The practice | The firm |
+|---|---|---|
+| Request created | Email and `records_request.created` webhook | Nothing (it made the request) |
+| Reminder | Email and `records_request.reminder` webhook | Nothing |
+| Request cancelled | Email and `records_request.cancelled` webhook | Nothing |
+| Request answered (upload or no records) | Nothing (it answered) | Email to the person who made the request in the web app, if they are still at the firm handling the case, and to that firm's recipients for records request updates |
+
+The practice's emails go to the people it chose for records request notifications, or to its administrators when it chose nobody. The firm's recipients for records request updates are set with the `records_request_update` alert type in `GET` and `PUT /notifications/preferences`, which every firm has. A request made with an API key has no person behind it, so for those only the firm's recipients are emailed. There are **no firm webhooks** for records requests: a firm's integration finds answers by reading the requests (see [Track the answer](#track-the-answer)). The webhook bodies are on [Med Xchange records requests](/webhooks/events#med-xchange-records-requests) in the event catalog.
+
+---
+
+## Who can call what
+
+| Endpoint | Tier | Firm key (`cxp_`) | Provider key (`cxpp_`) |
+|---|---|---|---|
+| `GET /med-cases/{caseId}/records-requests` | `read_only` | Every request on a case the firm handles | Only your own practice's requests, on a case your key can open |
+| `POST /med-cases/{caseId}/records-requests` | `standard` | Yes, on cases the firm handles. [Rate limited](#rate-limit-on-create-and-cancel) | No (`403 wrong_scope`) |
+| `GET /records-requests/{id}` | `read_only` | Yes, on cases the firm handles | No (`403 wrong_scope`). List the case's requests instead |
+| `POST /records-requests/{id}/cancel` | `standard` | Yes, for open requests on cases the firm handles. [Rate limited](#rate-limit-on-create-and-cancel) | No (`403 wrong_scope`) |
+| `POST /records-requests/{id}/no-records` | `standard` | No (`403 wrong_scope`) | Yes, for requests made to your practice, on a case your key can open |
+| `POST /med-cases/{caseId}/documents` with `completesRecordsRequest` | `standard` | The field is ignored | Yes. See [Answer with an upload](#answer-with-an-upload) |
+
+A `read_only` key that tries a write gets `403 insufficient_tier`. Keys that are neither firm nor provider keys get `403 wrong_scope` on every records request endpoint.
+
+- **Firm keys** act on the requests of the cases their firm **handles now**. If a case moves to another firm, its requests, including ones the first firm sent, move with it: the new firm can read and cancel them, and the first firm gets `404`.
+- **Provider keys** must be able to open the case, the same rule as in the web app: your practice created the case, or has a referral on it that isn't archived. Otherwise listing the case's requests or answering "no records" returns `404 not_found`. A practice whose only referral on the case was archived no longer sees its requests there, unless it created the case.
+
+### Rate limit on create and cancel
+
+Creating and cancelling a request each email the practice and send it a webhook, so together they have their own limit: **10 per API key in any 60 seconds**, counting creates and cancels together. This applies on top of the [general rate limits](/api-reference/overview#rate-limiting). Over it, the call returns `429` with a `Retry-After` header giving the seconds to wait, and nothing is created or cancelled:
+
+```json
+{
+  "error": {
+    "code": "records_requests_rate_limit_exceeded",
+    "message": "Records requests rate limit exceeded. Maximum 10 creates and cancels per minute. Retry after 42s."
+  },
+  "meta": { "requestId": "req_9c0d1e2f3a4b5c6d7e8f9a0b", "timestamp": "2026-11-02T14:25:18.000Z" }
+}
+```
+
+Every create and cancel call made with a `standard` or `full` key counts, including one that is refused (`400`, `404`, `409` or `422`) and a repeat create that returns the open request (`200`, `meta.existing: true`). Listing, reading and answering "no records" don't count.
+
+---
+
+## The request object
+
+Every endpoint returns requests in this shape:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | uuid | The request's ID |
+| `medCaseId` | uuid | The case |
+| `providerId` | uuid | The practice that was asked |
+| `referralId` | uuid | The practice's referral on the case that the request was made through |
+| `details` | string, nullable | What the firm asked for. `null` means all medical records on the case |
+| `status` | string | `open`, `fulfilled`, `no_records` or `cancelled` |
+| `source` | string | Where the request was made: `web` (the web app), `api` (the public API) or `litify_closeout` (created automatically from a records task in the firm's case-management system) |
+| `requestedAt` | date-time | When the request was made |
+| `requestedBy` | string | Who made it. See [Who `requestedBy` names](#who-requestedby-names) |
+| `answeredAt` | date-time, nullable | When the practice answered |
+| `answerKind` | string, nullable | `upload` or `no_records` |
+| `answerDocumentId` | uuid, nullable | The document that answered the request, when `answerKind` is `upload`. It is the document's `id` in `GET /med-cases/{caseId}/documents` |
+| `noRecordsNote` | string, nullable | The practice's note, when it answered "no records" |
+| `cancelledAt` | date-time, nullable | When the request was cancelled |
+| `cancelReason` | string, nullable | `firm`, `referral_ended`, `case_archived` or `litify_task_closed`. See [Automatic cancellation](#automatic-cancellation) |
+| `overdue` | boolean | `true` while the request is `open` and 14 days old or more |
+
+### Who `requestedBy` names
+
+| The request was made | A firm key sees | A provider key sees |
+|---|---|---|
+| By a person, in the web app | The person's name | The person's name, or `Referral Team` if the firm hides its senders' names from practices |
+| With a firm's API key | `API key: <key name>` | The firm's name. Never the key's name |
+| Automatically, from a records task in the firm's case-management system | `Med Xchange (Litify)` | `Med Xchange (Litify)` |
+
+---
+
+## For law firms
+
+The examples follow a firm asking a physical therapy practice for its records on its client's case. They use the same case and referral as [MedEx for medical providers](/api-reference/examples/medex-providers).
+
+<Steps>
+  <Step title="Find the practice on the case">
+    You need the practice's `providerId`. List the case's referrals and take the `providerId` of the practice you want to ask. Check that its `status` is one that qualifies (see [Who can be asked](#who-can-be-asked)).
+
+    ```bash
+    curl "https://api.casexchange.com/api/public/v1/med-cases/0b6c3f9e-2d41-4a7e-9c55-1f2e3d4c5b6a/referrals" \
+      -H "X-API-Key: cxp_ro_your_key_here"
+    ```
+  </Step>
+
+  <Step title="Ask for the records">
+    Send the `providerId` and, if you need something specific, `details`. Leave `details` out to ask for all medical records on the case.
+
+    ```bash
+    curl -X POST "https://api.casexchange.com/api/public/v1/med-cases/0b6c3f9e-2d41-4a7e-9c55-1f2e3d4c5b6a/records-requests" \
+      -H "X-API-Key: cxp_std_your_key_here" \
+      -H "Content-Type: application/json" \
+      -d '{
+        "providerId": "c3b2a190-8f7e-4d6c-b5a4-93827160f5e4",
+        "details": "Visit notes and the discharge summary from October 2026"
+      }'
+    ```
+
+    **Response `201 Created`:**
+
+    ```json
+    {
+      "data": {
+        "id": "8e3f1a2b-5c6d-4e7f-9a0b-1c2d3e4f5a6b",
+        "medCaseId": "0b6c3f9e-2d41-4a7e-9c55-1f2e3d4c5b6a",
+        "providerId": "c3b2a190-8f7e-4d6c-b5a4-93827160f5e4",
+        "referralId": "a7d4e2b1-9c38-4f56-8e21-7b6a5c4d3e2f",
+        "details": "Visit notes and the discharge summary from October 2026",
+        "status": "open",
+        "source": "api",
+        "requestedAt": "2026-11-02T14:20:00.000Z",
+        "requestedBy": "API key: Case management sync",
+        "answeredAt": null,
+        "answerKind": null,
+        "answerDocumentId": null,
+        "noRecordsNote": null,
+        "cancelledAt": null,
+        "cancelReason": null,
+        "overdue": false
+      },
+      "meta": { "requestId": "req_4d5e6f7a8b9c0d1e2f3a4b5c", "timestamp": "2026-11-02T14:20:00.000Z" }
+    }
+    ```
+
+    The practice is emailed and receives the `records_request.created` webhook.
+  </Step>
+
+  <Step title="List the case's requests">
+    A firm key sees every request on its own case, newest first. The list isn't paginated.
+
+    ```bash
+    curl "https://api.casexchange.com/api/public/v1/med-cases/0b6c3f9e-2d41-4a7e-9c55-1f2e3d4c5b6a/records-requests" \
+      -H "X-API-Key: cxp_ro_your_key_here"
+    ```
+
+    ```json
+    {
+      "data": [
+        {
+          "id": "8e3f1a2b-5c6d-4e7f-9a0b-1c2d3e4f5a6b",
+          "medCaseId": "0b6c3f9e-2d41-4a7e-9c55-1f2e3d4c5b6a",
+          "providerId": "c3b2a190-8f7e-4d6c-b5a4-93827160f5e4",
+          "referralId": "a7d4e2b1-9c38-4f56-8e21-7b6a5c4d3e2f",
+          "details": "Visit notes and the discharge summary from October 2026",
+          "status": "fulfilled",
+          "source": "api",
+          "requestedAt": "2026-11-02T14:20:00.000Z",
+          "requestedBy": "API key: Case management sync",
+          "answeredAt": "2026-11-04T16:05:12.000Z",
+          "answerKind": "upload",
+          "answerDocumentId": "6d2c9e1f-4a8b-4c3d-9e5f-7a1b2c3d4e5f",
+          "noRecordsNote": null,
+          "cancelledAt": null,
+          "cancelReason": null,
+          "overdue": false
+        }
+      ],
+      "meta": { "requestId": "req_5e6f7a8b9c0d1e2f3a4b5c6d", "timestamp": "2026-11-05T09:00:00.000Z" }
+    }
+    ```
+
+    To read one request, call `GET /records-requests/{id}`.
+  </Step>
+
+  <Step title="Cancel a request you no longer need">
+    Only an `open` request can be cancelled. Cancels share the [rate limit](#rate-limit-on-create-and-cancel) with creates.
+
+    ```bash
+    curl -X POST "https://api.casexchange.com/api/public/v1/records-requests/8e3f1a2b-5c6d-4e7f-9a0b-1c2d3e4f5a6b/cancel" \
+      -H "X-API-Key: cxp_std_your_key_here"
+    ```
+
+    The response is the request with `status: "cancelled"`, `cancelReason: "firm"` and `cancelledAt` set. The practice is emailed and receives the `records_request.cancelled` webhook. Cancelling a request that is already answered or cancelled returns `409 not_open`.
+  </Step>
+</Steps>
+
+### Asking twice
+
+If the practice already has an open request on the case, a second create returns that request with `200 OK` and `meta.existing: true`, rather than `201 Created`:
+
+```json
+{
+  "data": {
+    "id": "8e3f1a2b-5c6d-4e7f-9a0b-1c2d3e4f5a6b",
+    "status": "open",
+    "details": "Visit notes and the discharge summary from October 2026",
+    "requestedAt": "2026-11-02T14:20:00.000Z"
+  },
+  "meta": {
+    "requestId": "req_6f7a8b9c0d1e2f3a4b5c6d7e",
+    "timestamp": "2026-11-03T10:15:00.000Z",
+    "existing": true
+  }
+}
+```
+
+The example is shortened; `data` has every field of the request.
+
+- Nothing is sent to the practice, and the open request keeps its original `details`. The `details` in your second call are not saved.
+- To ask for something different, cancel the open request first, then create a new one.
+- Once a request is answered or cancelled, a new create makes a new request (`201`).
+
+This makes a create safe to retry: if a create timed out, send it again and check the status code.
+
+### Track the answer
+
+There are no firm webhooks for records requests. To follow your open requests, read them on a schedule with `GET /med-cases/{caseId}/records-requests` or `GET /records-requests/{id}`, and watch for:
+
+- `status: "fulfilled"`: fetch the records with `GET /med-cases/{caseId}/documents/{documentId}`, using `answerDocumentId` as the document ID. The practice may also have uploaded other documents to the case before the one that answered.
+- `status: "no_records"`: read the practice's `noRecordsNote`.
+- `status: "cancelled"` with a `cancelReason` other than `firm`: the request was cancelled automatically (see [Automatic cancellation](#automatic-cancellation)).
+- `overdue: true`: the practice hasn't answered in 14 days. Reminders stop after 30 days, so decide whether to follow up another way or cancel.
+
+The person who made the request in the web app, and the firm's recipients for records request updates, are also emailed when the practice answers.
+
+---
+
+## For practices
+
+<Steps>
+  <Step title="Hear about new requests">
+    Subscribe to webhooks with your provider key (see [Webhooks for providers](/api-reference/examples/medex-providers#webhooks-for-providers)). A new request arrives as `records_request.created`:
+
+    ```json
+    {
+      "requestId": "8e3f1a2b-5c6d-4e7f-9a0b-1c2d3e4f5a6b",
+      "medCaseId": "0b6c3f9e-2d41-4a7e-9c55-1f2e3d4c5b6a",
+      "referralId": "a7d4e2b1-9c38-4f56-8e21-7b6a5c4d3e2f",
+      "details": "Visit notes and the discharge summary from October 2026",
+      "status": "open",
+      "createdAt": "2026-11-02T14:20:00.000Z"
+    }
+    ```
+
+    `details: null` means the firm wants all your medical records for the patient on this case. There's no endpoint that lists your requests across all cases. Without webhooks, list the requests case by case (next step).
+  </Step>
+
+  <Step title="List the requests made to you on a case">
+    A provider key sees only your own practice's requests on the case, newest first. Another practice's requests are never listed. A case your key can open but with no requests to you returns an empty list; a case your key can't open returns `404` (see [Who can call what](#who-can-call-what)).
+
+    ```bash
+    curl "https://api.casexchange.com/api/public/v1/med-cases/0b6c3f9e-2d41-4a7e-9c55-1f2e3d4c5b6a/records-requests" \
+      -H "X-API-Key: cxpp_ro_your_key_here"
+    ```
+
+    Look for the request with `status: "open"`; there is at most one per case. A provider key can't call `GET /records-requests/{id}` (`403 wrong_scope`), so use this list to check a request's status.
+  </Step>
+</Steps>
+
+Then answer the open request in one of two ways: [with an upload](#answer-with-an-upload) or [with "no records"](#answer-with-no-records).
+
+### Answer with an upload
+
+Upload the records with `POST /med-cases/{caseId}/documents`, as described in [MedEx for medical providers](/api-reference/examples/medex-providers#integration-walkthrough). The optional form field `completesRecordsRequest` says whether the upload answers your open request on the case:
+
+| `category` | Without `completesRecordsRequest` | You can send |
+|---|---|---|
+| `medical_records` | Answers the request | `"false"` to keep the request open |
+| `imaging`, `invoice`, `statement`, `ledger` | Doesn't answer | `"true"` to answer with this upload |
+| Any other category | Never answers | `"true"` is refused with `400 category_cannot_answer`, and nothing is stored |
+
+```bash
+curl -X POST "https://api.casexchange.com/api/public/v1/med-cases/0b6c3f9e-2d41-4a7e-9c55-1f2e3d4c5b6a/documents" \
+  -H "X-API-Key: cxpp_std_your_key_here" \
+  -F "file=@reyes-pt-records-oct-2026.pdf" \
+  -F "category=medical_records" \
+  -F "completesRecordsRequest=true" \
+  -F "externalId=ehr-records-req-8e3f1a2b"
+```
+
+- Send `"true"` or `"false"` as text. Any other value returns `400 validation_error`.
+- An upload answers only **your own practice's** open request on that case. With no open request, the field does nothing and the upload is stored as usual.
+- The request becomes `fulfilled`, with `answerDocumentId` set to the uploaded document's `id`. The firm is emailed.
+- The upload response doesn't say whether it answered a request. To confirm, list the case's requests.
+- **Records in several files?** Send `completesRecordsRequest=false` with every file except the last, and `true` (or nothing, for `medical_records`) with the last one. The first upload that answers closes the request.
+- The upload still produces the `document.uploaded` webhook, as any upload does.
+
+### Answer with "no records"
+
+If you have no records for this patient, say so, with an optional note of up to 2,000 characters for the firm:
+
+```bash
+curl -X POST "https://api.casexchange.com/api/public/v1/records-requests/8e3f1a2b-5c6d-4e7f-9a0b-1c2d3e4f5a6b/no-records" \
+  -H "X-API-Key: cxpp_std_your_key_here" \
+  -H "Content-Type: application/json" \
+  -d '{ "note": "Patient was seen once for an evaluation; no treatment records after 10/03/2026." }'
+```
+
+**Response `200 OK`** (shortened):
+
+```json
+{
+  "data": {
+    "id": "8e3f1a2b-5c6d-4e7f-9a0b-1c2d3e4f5a6b",
+    "status": "no_records",
+    "answeredAt": "2026-11-03T11:42:07.000Z",
+    "answerKind": "no_records",
+    "answerDocumentId": null,
+    "noRecordsNote": "Patient was seen once for an evaluation; no treatment records after 10/03/2026.",
+    "overdue": false
+  },
+  "meta": { "requestId": "req_7a8b9c0d1e2f3a4b5c6d7e8f", "timestamp": "2026-11-03T11:42:07.000Z" }
+}
+```
+
+The body is optional: send none, or `{}`, to answer without a note. The firm is emailed. Answering a request that is already answered or cancelled returns `409 not_open`.
+
+### Reminders and cancellations
+
+- `records_request.reminder` arrives about every 3 days while the request is open, for its first 30 days. Its body also carries `reminderCount`.
+- `records_request.cancelled` means you no longer need to answer. Its body has `status: "cancelled"` but no reason; list the case's requests to read `cancelReason`.
+- Answering a request sends you no `records_request.*` webhook.
+
+The event bodies are on [Med Xchange records requests](/webhooks/events#med-xchange-records-requests).
+
+---
+
+## Errors
+
+Errors use the standard envelope with `error.code` and `error.message`. See [Error Handling](/api-reference/error-handling) for the general rules, and [MedEx for medical providers](/api-reference/examples/medex-providers#errors) for the authentication and rate-limit codes.
+
+| Status | `error.code` | When |
+|---|---|---|
+| `400` | `validation_error` | A malformed UUID, a missing `providerId`, `details` or `note` over 2,000 characters, an unknown field in the body, or `completesRecordsRequest` not `"true"` or `"false"`. `error.details.errors` lists each problem |
+| `400` | `category_cannot_answer` | An upload sent `completesRecordsRequest=true` with a category that never answers a request |
+| `403` | `insufficient_tier` | A `read_only` key tried to create, cancel or answer |
+| `403` | `wrong_scope` | The wrong kind of key: a provider key creating, reading by ID or cancelling, or a firm key answering "no records" |
+| `404` | `not_found` | The case or request doesn't exist, **or it belongs to another firm or practice**. You can't tell them apart. For a provider key, also a case your key can't open: no referral to your practice on it that isn't archived |
+| `409` | `not_open` | Cancelling or answering a request that is already `fulfilled`, `no_records` or `cancelled` |
+| `422` | `provider_not_on_case` | The practice has no qualifying referral on the case. See [Who can be asked](#who-can-be-asked) |
+| `422` | `case_archived` | The case is archived, so no records can be requested on it |
+| `429` | `records_requests_rate_limit_exceeded` | More than 10 creates and cancels in 60 seconds with one key. See [Rate limit on create and cancel](#rate-limit-on-create-and-cancel). Wait for `Retry-After` |
+| `429` | `rate_limit_exceeded` | Over the general rate limit. Wait for `Retry-After` |
+
+```json
+{
+  "error": {
+    "code": "provider_not_on_case",
+    "message": "This provider has no active referral on the case"
+  },
+  "meta": { "requestId": "req_8b9c0d1e2f3a4b5c6d7e8f9a", "timestamp": "2026-11-02T14:21:00.000Z" }
+}
+```
+
+<CardGroup cols={2}>
+  <Card title="MedEx for medical providers" icon="stethoscope" href="/api-reference/examples/medex-providers">
+    Provider keys, the referral lifecycle, document uploads and provider webhooks.
+  </Card>
+  <Card title="Event catalog" icon="list" href="/webhooks/events#med-xchange-records-requests">
+    The `records_request.*` webhook bodies.
+  </Card>
+</CardGroup>

@@ -60,7 +60,8 @@
             "group": "MedEx",
             "pages": [
               "api-reference/examples/medex-providers",
-              "api-reference/examples/medex-pharmacy-integrations"
+              "api-reference/examples/medex-pharmacy-integrations",
+              "api-reference/examples/records-requests"
             ]
           }
         ]
@@ -269,6 +270,18 @@
                   "GET /med-cases/{caseId}/referrals/{referralId}/pharmacy/balance",
                   "GET /med-cases/{caseId}/referrals/{referralId}/pharmacy/balance-snapshots",
                   "POST /med-cases/{caseId}/referrals/{referralId}/pharmacy/balance-snapshots"
+                ],
+                "expanded": false
+              },
+              {
+                "group": "MedEx Records Requests",
+                "openapi": "api-reference/openapi.yml",
+                "pages": [
+                  "GET /med-cases/{caseId}/records-requests",
+                  "POST /med-cases/{caseId}/records-requests",
+                  "GET /records-requests/{id}",
+                  "POST /records-requests/{id}/cancel",
+                  "POST /records-requests/{id}/no-records"
                 ],
                 "expanded": false
               },

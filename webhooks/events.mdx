@@ -10,7 +10,7 @@ sidebarTitle: "Event catalog"
 A firm subscription receives 13 business events plus one synthetic `webhook.test` event. There is no per-subscription event filter: every active subscription receives every event your firm is entitled to, so branch on the `event` field (or the `X-CaseXchange-Event` header) and route from there.
 
 <Note>
-  This page covers **firm** subscriptions. A subscription created with a medical provider key (`cxpp_`) receives the MedEx event catalogue instead, as bare payloads: see [Webhooks for providers](/api-reference/examples/medex-providers#webhooks-for-providers) and, for pharmacies, [Pharmacy integrations](/api-reference/examples/medex-pharmacy-integrations#webhooks).
+  This page covers **firm** subscriptions, except for [Med Xchange records requests](#med-xchange-records-requests) below. A subscription created with a medical provider key (`cxpp_`) receives the MedEx event catalogue instead, as bare payloads: see [Webhooks for providers](/api-reference/examples/medex-providers#webhooks-for-providers) and, for pharmacies, [Pharmacy integrations](/api-reference/examples/medex-pharmacy-integrations#webhooks).
 </Note>
 
 Every business event arrives inside the same envelope. The envelope fields (`eventId`, `occurredAt`, `perspective`, `piiMasked`, `referralId`, `baseCaseId`, `actor`, and so on) are documented on [Anatomy of a delivery](/webhooks/deliveries). This page covers what changes from event to event: the `data` object and who receives it.
@@ -630,6 +630,64 @@ Delivered as `data` on `case.rated`. A tier is the sending firm's private apprai
   }
 }
 ```
+
+## Med Xchange records requests
+
+When a law firm asks a medical practice for its records on a MedEx case (see [Records requests](/api-reference/examples/records-requests)), the **practice** receives these three events. They go to every active subscription created with that practice's provider key (`cxpp_`). They never go to a firm subscription, or to another practice on the case.
+
+Like every MedEx event, they arrive as a **bare payload with no envelope**: read the event name from the `X-CaseXchange-Event` header. Signatures, retries and the other headers work as described in [Webhooks for providers](/api-reference/examples/medex-providers#webhooks-for-providers).
+
+| Event | Sent when |
+|---|---|
+| `records_request.created` | A firm made a request to your practice, in the web app, through the API, or automatically from a task in its case-management system. A second request while one is open sends nothing |
+| `records_request.reminder` | About every 3 days while the request is still open, for the first 30 days after it was made. Reminders go out in a daily run, so the gap can be a little more than 3 days |
+| `records_request.cancelled` | The firm cancelled the request, or it was cancelled automatically: your referral on the case stopped qualifying, the case was archived, or the firm's task that created it was closed |
+
+The body is the same for all three:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `requestId` | uuid | The records request |
+| `medCaseId` | uuid | The case |
+| `referralId` | uuid | Your referral on the case that the request was made through |
+| `details` | string, nullable | What the firm asked for. `null` means all medical records on the case |
+| `status` | string | The request's status after the change: `open`, or `cancelled` on `records_request.cancelled` |
+| `createdAt` | date-time | When the request was made. It doesn't change between events |
+| `reminderCount` | integer | `records_request.reminder` only. The number of reminders sent for this request so far, this one included: `1` on the first reminder |
+
+### Example: `records_request.created`
+
+```json
+{
+  "requestId": "8e3f1a2b-5c6d-4e7f-9a0b-1c2d3e4f5a6b",
+  "medCaseId": "0b6c3f9e-2d41-4a7e-9c55-1f2e3d4c5b6a",
+  "referralId": "a7d4e2b1-9c38-4f56-8e21-7b6a5c4d3e2f",
+  "details": null,
+  "status": "open",
+  "createdAt": "2026-11-02T14:20:00.000Z"
+}
+```
+
+### Example: `records_request.reminder`
+
+```json
+{
+  "requestId": "8e3f1a2b-5c6d-4e7f-9a0b-1c2d3e4f5a6b",
+  "medCaseId": "0b6c3f9e-2d41-4a7e-9c55-1f2e3d4c5b6a",
+  "referralId": "a7d4e2b1-9c38-4f56-8e21-7b6a5c4d3e2f",
+  "details": null,
+  "status": "open",
+  "createdAt": "2026-11-02T14:20:00.000Z",
+  "reminderCount": 2
+}
+```
+
+Notes:
+
+- `records_request.cancelled` doesn't say why. List the case's requests with `GET /med-cases/{caseId}/records-requests` and read `cancelReason`.
+- Answering a request, with an upload or with "no records", sends no `records_request.*` event. An upload still sends `document.uploaded`.
+- None of your own API calls produce these events, so there are no echoes to skip.
+- Firms receive no webhook for records requests. A firm's integration reads its requests instead.
 
 ## `webhook.test`
 

@@ -10,7 +10,7 @@ This guide is for medical practices that connect an EHR, practice-management or 
 
 **Authentication:** pass your key in the `X-API-Key` header on every request. Responses use the standard envelope described in [Response Format](/api-reference/response-format).
 
-Field-by-field request and response schemas live in the API tab under **Endpoints**: the **Med Cases**, **Med Appointments**, **Med Billing**, **MedEx Documents** and **MedEx Pharmacy** groups, plus **Account** (`GET /me/doctors`, `GET /me/locations`) and **Webhooks**. This page explains how those endpoints fit together and doesn't repeat every field.
+Field-by-field request and response schemas live in the API tab under **Endpoints**: the **Med Cases**, **Med Appointments**, **Med Billing**, **MedEx Documents**, **MedEx Pharmacy** and **MedEx Records Requests** groups, plus **Account** (`GET /me/doctors`, `GET /me/locations`) and **Webhooks**. This page explains how those endpoints fit together and doesn't repeat every field.
 
 ---
 
@@ -39,6 +39,7 @@ A provider key acts for the **whole practice**. It sees every case that has been
 | Create or update cases and referrals | No (`403 wrong_scope`) | Yes |
 | Create, update and delete appointments and billing lines | Yes | No (read-only) |
 | Upload documents to a case | Yes | Yes |
+| [Records requests](/api-reference/examples/records-requests): list the case's requests, answer "no records" | Yes, requests made to your practice only | List, create, read and cancel; can't answer |
 | List the practice's clinicians and locations: `GET /me/doctors`, `GET /me/locations` | Yes | No (`403 wrong_scope`) |
 | `GET /me` | No (`403 wrong_scope`) | Yes |
 | Manage webhook subscriptions (`/webhooks`) | Yes, for the practice's own subscriptions | Yes, for the firm's own subscriptions |
@@ -412,6 +413,8 @@ You also get referral IDs from:
     The **MedEx Documents** endpoint pages list the accepted categories. `GET /med-cases/{caseId}/documents` lists a case's documents, and `GET /med-cases/{caseId}/documents/{documentId}` returns a download link.
 
     Uploads also take an optional `externalId`, which makes retries safe, `supersedesDocumentId`, which replaces an earlier upload, and `notify`. See [Prescription and claim documents](/api-reference/examples/medex-pharmacy-integrations#prescription-and-claim-documents). These fields work for every practice, not only pharmacies.
+
+    If the firm has asked your practice for its records on the case, a `medical_records` upload answers that request by default. Send `completesRecordsRequest=false` to keep the request open, for example when the records come in several files, or `completesRecordsRequest=true` to answer with an `imaging`, `invoice`, `statement` or `ledger` upload. See [Records requests](/api-reference/examples/records-requests#answer-with-an-upload).
   </Step>
 
   <Step title="Complete treatment">
@@ -539,6 +542,7 @@ You also receive events for changes to the cases referred to you:
 - `injury.*`, `insurance.*`, `appointment.*`, `prescription.*`, `diagnosis.*` and `billing.*` (`created`, `updated`, `deleted`)
 - `note.*` (`created`, `updated`, `deleted`)
 - `document.uploaded`, `document.deleted`
+- `records_request.created`, `records_request.reminder`, `records_request.cancelled`, when a firm asks your practice for its records. See [Records requests](/api-reference/examples/records-requests) and the [event bodies](/webhooks/events#med-xchange-records-requests)
 - Pharmacies only: `pharmacy_fill.*` (`created`, `updated`, `voided`), `pharmacy_transaction.*` (`created`, `updated`) and `pharmacy_balance.reported`. See [Pharmacy integrations](/api-reference/examples/medex-pharmacy-integrations#webhooks)
 
 `prescription.*` events also go to the pharmacy a prescription is routed to, while that pharmacy's referral on the case is `under_review`, `accepted`, `in_treatment` or `treatment_complete` and not archived.
