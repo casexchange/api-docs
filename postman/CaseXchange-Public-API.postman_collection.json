@@ -519,6 +519,90 @@
           ]
         },
         {
+          "name": "List the firms a case can go to, as cards",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{api_key}}"
+              }
+            ],
+            "url": {
+              "raw": "{{public_api_url}}/firms/for-case?source=network&caseType=personal_injury&jurisdiction=PA",
+              "host": [
+                "{{public_api_url}}"
+              ],
+              "path": [
+                "firms",
+                "for-case"
+              ],
+              "query": [
+                {
+                  "key": "source",
+                  "value": "network",
+                  "description": "Left out: the first list your firm may see."
+                },
+                {
+                  "key": "caseType",
+                  "value": "personal_injury",
+                  "description": "System name (personal_injury) or display name (Personal Injury)."
+                },
+                {
+                  "key": "jurisdiction",
+                  "value": "PA",
+                  "description": "State by code (PA) or name (Pennsylvania)."
+                },
+                {
+                  "key": "search",
+                  "value": "Smith",
+                  "description": "Firm name search",
+                  "disabled": true
+                },
+                {
+                  "key": "includeOther",
+                  "value": "true",
+                  "disabled": true
+                },
+                {
+                  "key": "firstFirmIds",
+                  "value": "{{firm_id}}",
+                  "description": "With source=network: firm ids, separated by commas, that come first whether they list the case or not (a routing rule's firms). Ids after the 25th are ignored.",
+                  "disabled": true
+                },
+                {
+                  "key": "firmIds",
+                  "value": "{{firm_id}}",
+                  "description": "Up to 25 firm ids, separated by commas. Firms you cannot refer to are left out.",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "disabled": true
+                },
+                {
+                  "key": "limit",
+                  "value": "5",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "The firms that take a case, with what a firm card shows: the Send component in Salesforce lists them. `source=network` is your private network: partners that list the case type and state first, then partners that left their practice areas or states empty; `otherCount` says how many list others only (`includeOther=true` adds them). `source=directory` is Network Xchange without your partners, featured firms first. `firmIds` returns the cards of given firms instead, for example the ones `GET /routing/evaluate` names. Requesting a source your firm cannot see returns 403 `directory_access_denied`."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
           "name": "Update Own Firm",
           "request": {
             "method": "PUT",
@@ -7459,7 +7543,7 @@
                 {
                   "key": "search",
                   "value": "smith",
-                  "description": "Keyword search across title, reference number, client name",
+                  "description": "Keyword search across title, reference number, client name. The title and client name of a case masked for the receiving firm are not searched.",
                   "disabled": true
                 },
                 {
@@ -7570,7 +7654,7 @@
                 "{{case_id}}"
               ]
             },
-            "description": "Returns a single case by UUID. When the caller is the receiving firm, case details are masked while the case is SENT (until the referral is acknowledged with POST /referrals/{id}/acknowledge), and also when it was withdrawn or expired directly from SENT before the receiving firm acknowledged it: clientFirstName is 'Referral', clientLastName is 'Details Hidden', clientEmail is 'hidden@acknowledgereceipt.com', clientPhone is '***-***-****', description is 'Acknowledge receipt to view full case details.' while SENT, 'This referral was withdrawn before it was acknowledged.' once withdrawn and 'This referral expired before it was acknowledged.' once expired, and clientDateOfBirth, county, incidentDate, warmTransferUnsuccessfulReason and warmTransferUnsuccessfulReasonType are null. The placeholders are not real data: check status rather than the field values. After acknowledgment the real values are returned; a referral withdrawn or expired after it was acknowledged, or from any later status, is not masked. Tier: READ_ONLY."
+            "description": "Returns a single case by UUID. When the caller is the receiving firm, case details are masked while the case is SENT (until the referral is acknowledged with POST /referrals/{id}/acknowledge), and also when it was withdrawn or expired directly from SENT before the receiving firm acknowledged it: title is the case type and jurisdiction (for example 'Personal Injury, PA'), clientFirstName is 'Referral', clientLastName is 'Details Hidden', clientEmail is 'hidden@acknowledgereceipt.com', clientPhone is '***-***-****', description is 'Acknowledge receipt to view full case details.' while SENT, 'This referral was withdrawn before it was acknowledged.' once withdrawn and 'This referral expired before it was acknowledged.' once expired, and clientDateOfBirth, county, incidentDate, warmTransferUnsuccessfulReason and warmTransferUnsuccessfulReasonType are null. The placeholders are not real data: check status rather than the field values. After acknowledgment the real values are returned; a referral withdrawn or expired after it was acknowledged, or from any later status, is not masked. Tier: READ_ONLY."
           },
           "event": [
             {
@@ -7922,6 +8006,12 @@
                   "value": "true",
                   "type": "text",
                   "disabled": true
+                },
+                {
+                  "key": "completesRecordsRequest",
+                  "value": "false",
+                  "type": "text",
+                  "disabled": true
                 }
               ]
             },
@@ -7936,7 +8026,7 @@
                 "documents"
               ]
             },
-            "description": "Uploads one file to a MedEx case (multipart/form-data), optionally attached to an appointment on that case. Firm and practice keys, STANDARD tier or above. Maximum 25 MB. The Content-Type of the `file` part must be one of: application/pdf, application/msword, application/vnd.openxmlformats-officedocument.wordprocessingml.document, application/vnd.ms-excel, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/vnd.ms-powerpoint, application/vnd.openxmlformats-officedocument.presentationml.presentation, text/plain, text/csv, application/rtf, image/jpeg, image/png, image/gif, image/bmp, image/tiff, image/svg+xml, application/zip, application/x-rar-compressed (many clients default to application/octet-stream, which is refused); the file content must match it. Restricted-access practices may upload to the case but not attach to an appointment. Notifies the other side of the case. A practice key upload also fires the document.uploaded webhook to that practice's own subscriptions; a firm key upload fires no webhook. Idempotent on externalId: 201 on create, 200 with meta.replayed=true on a replay of the same upload. Tier: STANDARD."
+            "description": "Uploads one file to a MedEx case (multipart/form-data), optionally attached to an appointment on that case. Firm and practice keys, STANDARD tier or above. Maximum 25 MB. The Content-Type of the `file` part must be one of: application/pdf, application/msword, application/vnd.openxmlformats-officedocument.wordprocessingml.document, application/vnd.ms-excel, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/vnd.ms-powerpoint, application/vnd.openxmlformats-officedocument.presentationml.presentation, text/plain, text/csv, application/rtf, text/rtf, image/jpeg, image/png, image/gif, image/bmp, image/tiff, image/svg+xml, application/zip, application/x-rar-compressed (many clients default to application/octet-stream, which is refused); the file content must match it. Restricted-access practices may upload to the case but not attach to an appointment. Notifies the other side of the case. A practice key upload also fires the document.uploaded webhook to that practice's own subscriptions; a firm key upload fires no webhook. Idempotent on externalId: 201 on create, 200 with meta.replayed=true on a replay of the same upload. Tier: STANDARD."
           },
           "event": [
             {
@@ -7997,6 +8087,156 @@
               }
             }
           ]
+        }
+      ]
+    },
+    {
+      "name": "Records requests",
+      "item": [
+        {
+          "name": "List records requests on a case",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{api_key}}"
+              }
+            ],
+            "url": {
+              "raw": "{{public_api_url}}/med-cases/{{med_case_id}}/records-requests",
+              "host": [
+                "{{public_api_url}}"
+              ],
+              "path": [
+                "med-cases",
+                "{{med_case_id}}",
+                "records-requests"
+              ]
+            },
+            "description": "A firm key lists every request on its case; a provider key lists its own practice's requests. Tier: READ_ONLY."
+          }
+        },
+        {
+          "name": "Ask a practice for its records",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{api_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"providerId\": \"00000000-0000-0000-0000-000000000000\",\n  \"details\": \"Imaging reports from 2025 onward\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{public_api_url}}/med-cases/{{med_case_id}}/records-requests",
+              "host": [
+                "{{public_api_url}}"
+              ],
+              "path": [
+                "med-cases",
+                "{{med_case_id}}",
+                "records-requests"
+              ]
+            },
+            "description": "Firm key, STANDARD tier. 201 for a new request, 200 with meta.existing=true when the practice already has an open one. 422 provider_not_on_case when the practice has no qualifying referral on the case; 422 case_archived when the case is archived."
+          }
+        },
+        {
+          "name": "Get a records request",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{api_key}}"
+              }
+            ],
+            "url": {
+              "raw": "{{public_api_url}}/records-requests/{{records_request_id}}",
+              "host": [
+                "{{public_api_url}}"
+              ],
+              "path": [
+                "records-requests",
+                "{{records_request_id}}"
+              ]
+            },
+            "description": "Firm keys only: a provider key gets 403 wrong_scope and lists its practice's requests with GET /med-cases/{caseId}/records-requests instead. Tier: READ_ONLY."
+          }
+        },
+        {
+          "name": "Cancel a records request",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{api_key}}"
+              }
+            ],
+            "url": {
+              "raw": "{{public_api_url}}/records-requests/{{records_request_id}}/cancel",
+              "host": [
+                "{{public_api_url}}"
+              ],
+              "path": [
+                "records-requests",
+                "{{records_request_id}}",
+                "cancel"
+              ]
+            },
+            "description": "Firm key, STANDARD tier. Only an open request can be cancelled (409 not_open)."
+          }
+        },
+        {
+          "name": "Answer a records request with no records",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{api_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"note\": \"We have no records for this patient.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{public_api_url}}/records-requests/{{records_request_id}}/no-records",
+              "host": [
+                "{{public_api_url}}"
+              ],
+              "path": [
+                "records-requests",
+                "{{records_request_id}}",
+                "no-records"
+              ]
+            },
+            "description": "Provider key, STANDARD tier. To answer with records, upload them to the case instead."
+          }
         }
       ]
     },
@@ -8079,6 +8319,148 @@
               ]
             },
             "description": "Turns an org-side \"send this record to CaseXchange\" submit into a durable, idempotent CaseXchange case creation (or re-referral to a new firm) \u2014 spec \u00a77.2. Reads the source record from Salesforce using the firm's active, activated, interactive-send-enabled v2 sending profile, applies its confirmed prefill links plus any `overrides`, and creates (or re-refers) a case.\n\nIdempotency: pass a fresh `idempotencyKey` (UUID) on every distinct submit. Replaying the same key returns the original outcome with `200` and `attempt.replay: true` instead of creating a duplicate case; a genuinely new submit must use a new key.\n\nObserving write-back: there is NO status-check endpoint. Once this call returns, the CaseXchange case exists, but its bridge fields (match key, status, reference number, deep link) are stamped back onto the source Salesforce record asynchronously by the write-back job \u2014 observe completion by reading those fields on the source record (typically within ~5 minutes). A send that exhausts its write-back retries moves to `needs_attention` and is paused for an admin; that state sends NO signal to the org side, so clients should surface a send whose fields remain unstamped after a timeout as stale rather than wait indefinitely.\n\nError codes (409s carry a per-code `error.details` object \u2014 see the 409 response):\n- `400 match_key_missing` \u2014 the resolved sending profile has no match key configured at all (send is not supported); an external-ID or lookup match key is required.\n- `400 validation_error` \u2014 the built create payload failed validation; `error.details.errors` carries the field-level issues.\n- `400 bad_request` \u2014 a re-refer business-rule rejection propagated from the re-referral service (e.g. the case is not in a re-referable status, or no prior referral exists); the message is descriptive.\n- `404 send_mapping_not_configured` \u2014 no active, activated, interactive-send-enabled v2 sending profile matches the given object/record type (exact record-type match, falling back to the \"Any record type\" profile).\n- `404 source_record_not_found` \u2014 sourceRecordId does not exist (or is not visible) in Salesforce.\n- `404 linked_case_not_found` \u2014 reRefer was requested but no linked CaseXchange case exists for this record (or it no longer exists).\n- `409 record_already_sent` \u2014 the record is already linked to a CaseXchange case and reRefer was not requested. `error.details`: `{ baseCaseId, referenceNumber, baseCaseReferenceNumber }` (the existing case, so the client can offer re-refer; `referenceNumber` is the linked referral's number, `baseCaseReferenceNumber` the case's).\n- `409 record_already_linked` \u2014 the record already carries a match-key value from a prior send with no active link. `error.details`: `{ matchKeyValue }`.\n- `409 send_in_progress` \u2014 a send for this record (or idempotency key) is already in flight. `error.details`: `{ retryAfterMs }` \u2014 the remaining in-flight window (floored at 0) to back off before retrying.\n- `409 attempt_failed` \u2014 a previous send with this idempotency key failed; submit a fresh key to retry. `error.details`: `{ failureCode, lastError }`.\n- `409 duplicate_client_referral` \u2014 your firm already referred this client to the target firm from another case of the same case type (live, or sent within 7 days; two cases with different incident dates never match, and a missing incident date does not exempt the send). `error.details`: `{ matches, overrideField }`. Checked before the attempt is recorded; to send anyway, submit again with `allowDuplicateClient: true` and a fresh idempotencyKey.\n- `502 salesforce_unavailable` \u2014 no usable Salesforce access token for this connection.\n- `502 salesforce_read_failed` \u2014 the Salesforce SOQL read of the source record failed.\n\nRequires FULL tier. Tier: FULL."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Check whether a Salesforce record was already sent",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{api_key}}"
+              }
+            ],
+            "url": {
+              "raw": "{{public_api_url}}/salesforce/sent-record?sfObjectApiName=litify_pm__Matter__c&sourceRecordId=a0B5f00000XyZ12AAB",
+              "host": [
+                "{{public_api_url}}"
+              ],
+              "path": [
+                "salesforce",
+                "sent-record"
+              ],
+              "query": [
+                {
+                  "key": "sfObjectApiName",
+                  "value": "litify_pm__Matter__c",
+                  "description": "Salesforce object API name, e.g. litify_pm__Referral__c"
+                },
+                {
+                  "key": "sfRecordTypeDevName",
+                  "value": "Personal_Injury",
+                  "description": "Optional record type developer name, resolved as in GET /salesforce/send-mapping.",
+                  "disabled": true
+                },
+                {
+                  "key": "sourceRecordId",
+                  "value": "a0B5f00000XyZ12AAB",
+                  "description": "Salesforce record Id, in the same form (15 or 18 char) it was sent with."
+                }
+              ]
+            },
+            "description": "Says whether the record is already linked to a CaseXchange case on the sending profile that serves its object and record type, and gives the case numbers. The send component asks this while it loads a record whose profile has no match key, because the record itself carries nothing that shows it was sent. A linked record answers `409 record_already_sent` to a new interactive send unless `reRefer` is set. Reads only CaseXchange, not Salesforce. Requires FULL tier."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Make a link that opens a Salesforce record's case in CaseXchange",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{api_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sourceRecordId\": \"a0B5f00000XyZ12AAB\",\n  \"sfObjectApiName\": \"litify_pm__Matter__c\",\n  \"overrides\": {\n    \"casex.caseType\": \"personal_injury\"\n  }\n}"
+            },
+            "url": {
+              "raw": "{{public_api_url}}/salesforce/send-links",
+              "host": [
+                "{{public_api_url}}"
+              ],
+              "path": [
+                "salesforce",
+                "send-links"
+              ]
+            },
+            "description": "For a user who wants to compare firms before sending: the link opens Refer New Case with the case filled in from the Salesforce record, and the user sends it from there. That send is the same as `POST /salesforce/interactive-sends`: the case is linked to the record and the record is written back. Nothing is created in CaseXchange until then. The link works for 24 hours, only for signed-in users of your firm, and what it carries is encrypted. A record that was already sent answers `409 record_already_sent` with the same `error.details` as an interactive send. Requires FULL tier."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "List received referrals for the table in Salesforce",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{api_key}}"
+              }
+            ],
+            "url": {
+              "raw": "{{public_api_url}}/salesforce/received-referrals?status=waiting&page=1&limit=5",
+              "host": [
+                "{{public_api_url}}"
+              ],
+              "path": [
+                "salesforce",
+                "received-referrals"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "waiting"
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "5"
+                }
+              ]
+            },
+            "description": "One page of the referrals your firm received, with the Salesforce records each one has. `status=waiting` is what nobody at your firm has acknowledged: the soonest deadline first, then the newest. `status=acknowledged` is what was acknowledged in the last `acknowledgedDays` days, the latest first. A referral that was moved on without an acknowledgment counts from the day it was sent, and its `acknowledgedAt` is null. Client details and the case title are null until your firm acknowledges the referral with `POST /referrals/{id}/acknowledge`. Reads only CaseXchange, not Salesforce."
           },
           "event": [
             {
