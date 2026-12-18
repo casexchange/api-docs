@@ -92,6 +92,19 @@
                 "expanded": false
               },
               {
+                "group": "Additional Parties",
+                "openapi": "api-reference/openapi.yml",
+                "pages": [
+                  "GET /referrals/{id}/additional-parties",
+                  "POST /referrals/{id}/additional-parties",
+                  "PATCH /referrals/{id}/additional-parties/{entryId}",
+                  "POST /referrals/{id}/additional-parties/{entryId}/settle",
+                  "POST /referrals/{id}/additional-parties/{entryId}/resolve",
+                  "DELETE /referrals/{id}/additional-parties/{entryId}"
+                ],
+                "expanded": false
+              },
+              {
                 "group": "Analytics",
                 "openapi": "api-reference/openapi.yml",
                 "pages": [
@@ -172,7 +185,16 @@
                   "GET /firms/me",
                   "PUT /firms/me",
                   "GET /firms/available",
+                  "GET /firms/for-case",
                   "GET /firms/{id}"
+                ],
+                "expanded": false
+              },
+              {
+                "group": "Handoffs",
+                "openapi": "api-reference/openapi.yml",
+                "pages": [
+                  "POST /handoffs"
                 ],
                 "expanded": false
               },
@@ -380,7 +402,10 @@
                 "openapi": "api-reference/openapi.yml",
                 "pages": [
                   "GET /salesforce/send-mapping",
-                  "POST /salesforce/interactive-sends"
+                  "POST /salesforce/interactive-sends",
+                  "GET /salesforce/sent-record",
+                  "POST /salesforce/send-links",
+                  "GET /salesforce/received-referrals"
                 ],
                 "expanded": false
               },
@@ -420,6 +445,7 @@
                 "pages": [
                   "GET /users",
                   "POST /users",
+                  "POST /users/{id}/resend-invitation",
                   "PUT /users/{id}",
                   "DELETE /users/{id}"
                 ],
