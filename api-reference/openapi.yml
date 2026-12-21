@@ -4114,9 +4114,12 @@ components:
         referralId, details, status, createdAt }`: `records_request.created` when a firm makes a request,
         `records_request.cancelled` when it is cancelled (by the firm, or automatically when the practice's referral
         ends, the case is archived, or the firm's Litify task that sent the request was closed), and
-        `records_request.reminder` every 3 days while the request is open and under 30 days old. The
-        `records_request.reminder` body also carries `reminderCount`, the number of reminders sent so far, including
-        this one.
+        `records_request.reminder` every 3 days while the request is open and under 30 days old. When the practice
+        answers "no records yet", reminders pause for 7 days, then one `records_request.reminder` with `askedAgain:
+        true` asks again (it counts in `reminderCount`) and the 3-day reminders start over. A practice whose records
+        request reminders Case Xchange has turned off, because its system already sends the records, gets the created,
+        cancelled and `askedAgain` events but not the 3-day reminders. The `records_request.reminder` body also carries
+        `reminderCount`, the number of reminders sent so far, including this one.
     CasexWebhookEnvelope:
       type: object
       description: >-
@@ -5852,7 +5855,20 @@ components:
             it was closed).
         overdue:
           type: boolean
-          description: true while the request is open and 14 days old or more.
+          description: >-
+            true while the request is open and the practice was last asked 14 days ago or more. Never true while
+            askAgainAt is set.
+        askAgainAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: >-
+            Set while an open request waits after the practice answered "no records yet". The practice is asked again on
+            that date. null otherwise.
+        notYetNote:
+          type: string
+          nullable: true
+          description: The practice's note on its latest "no records yet" answer.
     RecordsRequestCreateRequest:
       type: object
       required:
@@ -5879,6 +5895,12 @@ components:
           nullable: true
           maxLength: 2000
           description: Optional explanation shown to the firm.
+        askAgain:
+          type: boolean
+          default: false
+          description: >-
+            true when the practice has no records yet: the request stays open and the practice is asked again in 7 days.
+            false or omitted is the final answer: the practice will not have records for this patient.
     PharmacyLedgerError:
       type: object
       properties:
@@ -10340,9 +10362,11 @@ paths:
       summary: Answer a records request with "no records"
       description: >-
         Requires a provider-scoped key (cxpp_). Firm and admin keys receive 403 wrong_scope. A request of another
-        practice is refused as 404 not_found. Closes the request with status no_records and tells the firm. Only an open
-        request can be answered (409 not_open otherwise). To answer with records, upload them with POST
-        /med-cases/{caseId}/documents: a medical_records upload answers the open request by default (see
+        practice is refused as 404 not_found. Closes the request with status no_records and tells the firm. With
+        askAgain=true the answer is "no records yet" instead: the request stays open with askAgainAt set, no reminders
+        are sent, and 7 days later the practice is asked again (a records_request.reminder webhook with
+        askedAgain=true). Only an open request can be answered (409 not_open otherwise). To answer with records, upload
+        them with POST /med-cases/{caseId}/documents: a medical_records upload answers the open request by default (see
         completesRecordsRequest there).
       tags:
         - Records requests
@@ -10374,7 +10398,9 @@ paths:
         "403": *ref_45
         "404": *ref_47
         "409":
-          description: "not_open: the request is already answered or cancelled."
+          description: >-
+            not_open: the request is already answered or cancelled. already_waiting: askAgain=true on a request that
+            already waits to be asked again.
           content: *ref_40
   /med-cases/{caseId}/referrals/{referralId}/pharmacy/fills:
     get:
