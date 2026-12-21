@@ -8217,7 +8217,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"note\": \"We have no records for this patient.\"\n}",
+              "raw": "{\n  \"note\": \"We have no records for this patient.\",\n  \"askAgain\": false\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -8235,7 +8235,7 @@
                 "no-records"
               ]
             },
-            "description": "Provider key, STANDARD tier. To answer with records, upload them to the case instead."
+            "description": "Provider key, STANDARD tier. Send askAgain: true when you have no records yet: the request stays open and you are asked again in 7 days. To answer with records, upload them to the case instead."
           }
         }
       ]
