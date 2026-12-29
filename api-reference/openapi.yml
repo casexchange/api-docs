@@ -6948,16 +6948,51 @@ paths:
                   - meta
         "400": *ref_49
         "401": *ref_44
+        "402": &ref_109
+          description: >-
+            Sending this case adds a per-case transaction fee, and your firm cannot be charged yet.
+            `transaction_fee_setup_required`: a firm admin has to save a payment method and accept the fee terms in Case
+            Xchange (Settings → Plan & billing); `error.details.missing` lists what is left.
+            `transaction_fee_payment_overdue`: a fee payment failed more than 14 days ago, so new sends are paused until
+            it is paid. Nothing was sent; retry once it is fixed.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - transaction_fee_setup_required
+                          - transaction_fee_payment_overdue
+                      message: *ref_27
+                      details:
+                        type: object
+                        description: Present for `transaction_fee_setup_required`.
+                        properties:
+                          missing:
+                            type: array
+                            items:
+                              type: string
+                              enum:
+                                - payment_method
+                                - agreement
+                    required: *ref_28
+                  meta: *ref_29
+                required: *ref_30
         "403": *ref_48
         "404": *ref_47
-        "409": &ref_109
+        "409": &ref_110
           description: >-
             `duplicate_client_referral`: your firm already referred this client (same name, plus a matching date of
             birth, phone or email) to the same receiving firm from another case of the same case type, and that referral
             is still live or was sent within 7 days of this one. Two cases with different incident dates never match; a
             missing incident date on either case does not exempt the send. `error.details`: `{ matches, overrideField
             }`. Re-send with `allowDuplicateClient: true` if this is a separate matter.
-          content: &ref_113
+          content: &ref_114
             application/json:
               schema:
                 type: object
@@ -7296,7 +7331,7 @@ paths:
         "401": *ref_44
         "403": *ref_48
         "404": *ref_47
-        "409": &ref_110
+        "409": &ref_111
           description: >-
             `additional_parties_unresolved`: the referral has additional parties (extra payers recorded by the receiving
             firm, such as a UIM carrier) that are still open, or settled with a referral fee invoice that is not yet
@@ -11975,7 +12010,7 @@ paths:
                   type: string
                 source:
                   type: string
-                sentExpirationHours: &ref_112
+                sentExpirationHours: &ref_113
                   type: integer
                   minimum: 1
                   nullable: true
@@ -11987,7 +12022,7 @@ paths:
                   type: boolean
                   default: false
                 allowDuplicateClient: *ref_107
-                tier: &ref_111
+                tier: &ref_112
                   type: integer
                   minimum: 1
                   maximum: 5
@@ -12017,8 +12052,9 @@ paths:
                   - meta
         "400": *ref_43
         "401": *ref_44
+        "402": *ref_109
         "403": *ref_45
-        "409": *ref_109
+        "409": *ref_110
   /cases/{id}:
     get:
       operationId: getCaseById
@@ -12358,7 +12394,7 @@ paths:
         "401": *ref_44
         "403": *ref_45
         "404": *ref_47
-        "409": *ref_110
+        "409": *ref_111
   /cases/{id}/close:
     post:
       operationId: closeCase
@@ -12994,7 +13030,7 @@ paths:
                   type: string
                   format: date
                   nullable: true
-                tier: *ref_111
+                tier: *ref_112
                 source:
                   type: string
                 notes:
@@ -13016,7 +13052,7 @@ paths:
                     Optional. The roundRobinPosition from GET /routing/evaluate. Requires routingRuleId; advances the
                     rule's round-robin pointer when the selected slot is a first-look slot (its attempt window includes
                     attempt 1); re-look-only slots leave the pointer unchanged.
-                sentExpirationHours: *ref_112
+                sentExpirationHours: *ref_113
                 isRetainerSigned:
                   type: boolean
                   default: false
@@ -13062,6 +13098,7 @@ paths:
                   - meta
         "400": *ref_43
         "401": *ref_44
+        "402": *ref_109
         "403": *ref_45
         "409":
           description: >-
@@ -13074,7 +13111,7 @@ paths:
             is still live or was sent within 7 days of this one. Two cases with different incident dates never match; a
             missing incident date on either case does not exempt the send. `error.details`: `{ matches, overrideField
             }`. Re-send with `allowDuplicateClient: true` if this is a separate matter.
-          content: *ref_113
+          content: *ref_114
   /sent-cases/{id}:
     get:
       operationId: getSentCase
@@ -13297,6 +13334,7 @@ paths:
                   - meta
         "400": *ref_43
         "401": *ref_44
+        "402": *ref_109
         "403": *ref_45
         "404": *ref_47
         "409":
@@ -13314,7 +13352,7 @@ paths:
             is still live or was sent within 7 days of this one. Two cases with different incident dates never match; a
             missing incident date on either case does not exempt the send. `error.details`: `{ matches, overrideField
             }`. Re-send with `allowDuplicateClient: true` if this is a separate matter.
-          content: *ref_113
+          content: *ref_114
   /routing/evaluate:
     get:
       operationId: evaluateRouting
@@ -13484,51 +13522,51 @@ paths:
                 - caseTypeIds
                 - assignments
               properties:
-                name: &ref_114
+                name: &ref_115
                   type: string
                   minLength: 1
                   maxLength: 255
-                description: &ref_115
+                description: &ref_116
                   type: string
                   nullable: true
-                priority: &ref_116
+                priority: &ref_117
                   type: integer
                   minimum: 0
                   description: Lower runs first.
-                jurisdictionCode: &ref_117
+                jurisdictionCode: &ref_118
                   type: string
                   nullable: true
                   description: Legacy single state; prefer jurisdictionCodes.
-                jurisdictionCodes: &ref_118
+                jurisdictionCodes: &ref_119
                   type: array
                   items:
                     type: string
-                countiesByState: &ref_119
+                countiesByState: &ref_120
                   type: object
                   additionalProperties:
                     type: array
                     items:
                       type: string
                   description: "Counties the rule covers, per state code, e.g. { \"NY\": [\"Kings\", \"Queens\"] }."
-                countyNames: &ref_120
+                countyNames: &ref_121
                   type: array
                   items:
                     type: string
                   description: Kept for older clients; use countiesByState.
                 caseTypeIds:
                   type: array
-                  items: &ref_121
+                  items: &ref_122
                     type: string
                     format: uuid
                   minItems: 1
-                tierNumbers: &ref_122
+                tierNumbers: &ref_123
                   type: array
                   items:
                     type: integer
                     minimum: 1
                 assignments:
                   type: array
-                  items: &ref_123
+                  items: &ref_124
                     type: object
                     required:
                       - recipientType
@@ -13599,20 +13637,20 @@ paths:
               type: object
               additionalProperties: false
               properties:
-                name: *ref_114
-                description: *ref_115
-                priority: *ref_116
-                jurisdictionCode: *ref_117
-                jurisdictionCodes: *ref_118
-                countiesByState: *ref_119
-                countyNames: *ref_120
+                name: *ref_115
+                description: *ref_116
+                priority: *ref_117
+                jurisdictionCode: *ref_118
+                jurisdictionCodes: *ref_119
+                countiesByState: *ref_120
+                countyNames: *ref_121
                 caseTypeIds:
                   type: array
-                  items: *ref_121
-                tierNumbers: *ref_122
+                  items: *ref_122
+                tierNumbers: *ref_123
                 assignments:
                   type: array
-                  items: *ref_123
+                  items: *ref_124
                 isActive:
                   type: boolean
                 resetPosition:
@@ -13763,7 +13801,7 @@ paths:
         - Analytics
       security: *ref_42
       x-access-tier: read_only
-      parameters: &ref_124
+      parameters: &ref_125
         - in: query
           name: referralStartDate
           schema:
@@ -13865,7 +13903,7 @@ paths:
         - Analytics
       security: *ref_42
       x-access-tier: read_only
-      parameters: *ref_124
+      parameters: *ref_125
       responses:
         "200":
           description: Received-referral analytics
@@ -14009,7 +14047,7 @@ paths:
         - Analytics
       security: *ref_42
       x-access-tier: read_only
-      parameters: *ref_124
+      parameters: *ref_125
       responses:
         "200":
           description: Received-revenue analytics object
@@ -14038,7 +14076,7 @@ paths:
         - Analytics
       security: *ref_42
       x-access-tier: read_only
-      parameters: *ref_124
+      parameters: *ref_125
       responses:
         "200":
           description: Sent-revenue analytics object
@@ -14065,7 +14103,7 @@ paths:
         - Analytics
       security: *ref_42
       x-access-tier: read_only
-      parameters: *ref_124
+      parameters: *ref_125
       responses:
         "200":
           description: Referral analytics object
@@ -14642,7 +14680,7 @@ paths:
         - Med Cases
       security: *ref_42
       x-access-tier: standard
-      parameters: &ref_125
+      parameters: &ref_126
         - in: path
           name: id
           required: true
@@ -14665,7 +14703,7 @@ paths:
               type: object
               additionalProperties: false
               properties:
-                notify: &ref_126
+                notify: &ref_127
                   type: boolean
                   default: true
                   description: >-
@@ -14705,7 +14743,7 @@ paths:
         - Med Cases
       security: *ref_42
       x-access-tier: standard
-      parameters: *ref_125
+      parameters: *ref_126
       requestBody:
         required: false
         content:
@@ -14714,7 +14752,7 @@ paths:
               type: object
               additionalProperties: false
               properties:
-                notify: *ref_126
+                notify: *ref_127
       responses:
         "200":
           description: Accepted med referral
@@ -14747,7 +14785,7 @@ paths:
         - Med Cases
       security: *ref_42
       x-access-tier: standard
-      parameters: *ref_125
+      parameters: *ref_126
       requestBody:
         required: true
         content:
@@ -14770,7 +14808,7 @@ paths:
                   type: string
                   maxLength: 1000
                   nullable: true
-                notify: *ref_126
+                notify: *ref_127
               required:
                 - reasonCode
       responses:
@@ -14806,7 +14844,7 @@ paths:
         - Med Cases
       security: *ref_42
       x-access-tier: standard
-      parameters: *ref_125
+      parameters: *ref_126
       requestBody:
         required: false
         content:
@@ -14815,7 +14853,7 @@ paths:
               type: object
               additionalProperties: false
               properties:
-                notify: *ref_126
+                notify: *ref_127
       responses:
         "200":
           description: Med referral in treatment
@@ -14850,7 +14888,7 @@ paths:
         - Med Cases
       security: *ref_42
       x-access-tier: standard
-      parameters: *ref_125
+      parameters: *ref_126
       requestBody:
         required: false
         content:
@@ -14863,7 +14901,7 @@ paths:
                   type: string
                   maxLength: 2000
                   nullable: true
-                notify: *ref_126
+                notify: *ref_127
       responses:
         "200":
           description: Treatment-complete med referral
@@ -14894,8 +14932,8 @@ paths:
         - Med Cases
       security: *ref_42
       x-access-tier: standard
-      parameters: *ref_125
-      requestBody: &ref_127
+      parameters: *ref_126
+      requestBody: &ref_128
         required: false
         content:
           application/json:
@@ -14935,8 +14973,8 @@ paths:
         - Med Cases
       security: *ref_42
       x-access-tier: standard
-      parameters: *ref_125
-      requestBody: *ref_127
+      parameters: *ref_126
+      requestBody: *ref_128
       responses:
         "200":
           description: Closed med referral
@@ -16068,7 +16106,7 @@ paths:
             is still live or was sent within 7 days of this one. Two cases with different incident dates never match; a
             missing incident date on either case does not exempt the send. `error.details`: `{ matches, overrideField
             }`. Re-send with `allowDuplicateClient: true` if this is a separate matter.
-          content: *ref_113
+          content: *ref_114
         "502":
           description: >-
             Salesforce unavailable (`salesforce_unavailable`) or the source record read failed
