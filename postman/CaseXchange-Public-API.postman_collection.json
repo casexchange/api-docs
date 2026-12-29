@@ -556,7 +556,7 @@
                 {
                   "key": "search",
                   "value": "Smith",
-                  "description": "Firm name search",
+                  "description": "Firm name search. With source=directory it also searches the descriptions of featured firms and covers every listed firm, whatever case types and states it lists; `fit` says whether the firm takes the case.",
                   "disabled": true
                 },
                 {
@@ -588,7 +588,7 @@
                 }
               ]
             },
-            "description": "The firms that take a case, with what a firm card shows: the Send component in Salesforce lists them. `source=network` is your private network: partners that list the case type and state first, then partners that left their practice areas or states empty; `otherCount` says how many list others only (`includeOther=true` adds them). `source=directory` is Network Xchange without your partners, featured firms first. `firmIds` returns the cards of given firms instead, for example the ones `GET /routing/evaluate` names. Requesting a source your firm cannot see returns 403 `directory_access_denied`."
+            "description": "The firms that take a case, with what a firm card shows: the Send component in Salesforce lists them. `source=network` is your private network: partners that list the case type and state first, then partners that left their practice areas or states empty; `otherCount` says how many list others only (`includeOther=true` adds them). `source=directory` is Network Xchange without your partners: the firms that take the case, featured first, or, with `search`, every listed firm that matches, names that start with it first. `firmIds` returns the cards of given firms instead, for example the ones `GET /routing/evaluate` names. Requesting a source your firm cannot see returns 403 `directory_access_denied`."
           },
           "event": [
             {
@@ -2512,7 +2512,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"providerId\": \"00000000-0000-0000-0000-000000000001\"\n}"
+              "raw": "{\n  \"providerId\": \"00000000-0000-0000-0000-000000000001\",\n  \"preferredPharmacyText\": \"Main Street Pharmacy, Springfield\"\n}"
             },
             "url": {
               "raw": "{{public_api_url}}/med-cases/{{med_case_id}}/referrals",
@@ -7654,7 +7654,7 @@
                 "{{case_id}}"
               ]
             },
-            "description": "Returns a single case by UUID. When the caller is the receiving firm, case details are masked while the case is SENT (until the referral is acknowledged with POST /referrals/{id}/acknowledge), and also when it was withdrawn or expired directly from SENT before the receiving firm acknowledged it: title is the case type and jurisdiction (for example 'Personal Injury, PA'), clientFirstName is 'Referral', clientLastName is 'Details Hidden', clientEmail is 'hidden@acknowledgereceipt.com', clientPhone is '***-***-****', description is 'Acknowledge receipt to view full case details.' while SENT, 'This referral was withdrawn before it was acknowledged.' once withdrawn and 'This referral expired before it was acknowledged.' once expired, and clientDateOfBirth, county, incidentDate, warmTransferUnsuccessfulReason and warmTransferUnsuccessfulReasonType are null. The placeholders are not real data: check status rather than the field values. After acknowledgment the real values are returned; a referral withdrawn or expired after it was acknowledged, or from any later status, is not masked. Tier: READ_ONLY."
+            "description": "Returns a single case by UUID. When the caller is the receiving firm, case details are masked while the case is SENT (until the referral is acknowledged with POST /referrals/{id}/acknowledge), and also when it was withdrawn, expired or rejected as a duplicate directly from SENT before the receiving firm acknowledged it: title is the case type and jurisdiction (for example 'Personal Injury, PA'), clientFirstName is 'Referral', clientLastName is 'Details Hidden', clientEmail is 'hidden@acknowledgereceipt.com', clientPhone is '***-***-****', description is 'Acknowledge receipt to view full case details.' while SENT, 'This referral was withdrawn before it was acknowledged.' once withdrawn, 'This referral expired before it was acknowledged.' once expired and 'This referral was rejected before it was acknowledged.' once rejected, and clientDateOfBirth, county, incidentDate, warmTransferUnsuccessfulReason and warmTransferUnsuccessfulReasonType are null. The placeholders are not real data: check status rather than the field values. After acknowledgment the real values are returned; a referral withdrawn or expired after it was acknowledged, or from any later status, is not masked. Tier: READ_ONLY."
           },
           "event": [
             {
