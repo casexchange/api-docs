@@ -539,7 +539,7 @@ components:
       description: >-
         A referral as seen by either party (the public API calls a referral a "case" on this path). Base-case fields are
         flattened onto the referral. Client fields are masked for the receiving firm while the case is SENT, and after
-        it was withdrawn or expired directly from SENT without being acknowledged.
+        it was withdrawn, expired or rejected as a duplicate directly from SENT without being acknowledged.
       properties:
         id:
           type: string
@@ -2131,6 +2131,17 @@ components:
         notes:
           type: string
           nullable: true
+        preferredPharmacyProviderId:
+          type: string
+          format: uuid
+          nullable: true
+          description: >-
+            Listed pharmacy the firm asks the treating office to use. Null when none is chosen or the firm wrote
+            instructions.
+        preferredPharmacyText:
+          type: string
+          nullable: true
+          description: Free-text pharmacy instructions. Null when a listed pharmacy is chosen.
         createdAt:
           type: string
           format: date-time
@@ -2163,6 +2174,18 @@ components:
           description: Location roster (provider location ids) to assign to the referral.
         notes:
           type: string
+        preferredPharmacyProviderId:
+          type: string
+          format: uuid
+          nullable: true
+          description: >-
+            Active pharmacy the treating office should use. Send this or `preferredPharmacyText`, not both. Setting one
+            clears the other. The pharmacy is not notified.
+        preferredPharmacyText:
+          type: string
+          maxLength: 1000
+          nullable: true
+          description: Pharmacy instructions for the treating office, when the pharmacy is not listed.
     MedReferralUpdateRequest:
       type: object
       description: >-
@@ -2175,6 +2198,18 @@ components:
           format: uuid
         notes:
           type: string
+        preferredPharmacyProviderId:
+          type: string
+          format: uuid
+          nullable: true
+          description: >-
+            Active pharmacy the treating office should use. Send this or `preferredPharmacyText`, not both. Setting one
+            clears the other. The pharmacy is not notified.
+        preferredPharmacyText:
+          type: string
+          maxLength: 1000
+          nullable: true
+          description: Pharmacy instructions for the treating office, when the pharmacy is not listed.
     MedInsurance:
       type: object
       properties:
@@ -2542,10 +2577,11 @@ components:
       description: >-
         A referral as seen by either party. Mostly referral-level fields (financials, resolution, workflow); of the
         parent case's details only caseType and clientPhone are included — the rest live on the case (GET /cases/{id}).
-        When the caller is the receiving firm and the referral is still SENT (not yet acknowledged), or was withdrawn or
-        expired directly from SENT without being acknowledged, clientPhone, leadAttorneyName, leadAttorneyEmail,
-        handlingTeamName, handlingTeamEmail, warmTransferUnsuccessfulReason, warmTransferUnsuccessfulReasonType and
-        notes are null and customFields is empty. Acknowledging (POST /referrals/{id}/acknowledge) unmasks them.
+        When the caller is the receiving firm and the referral is still SENT (not yet acknowledged), or was withdrawn,
+        expired or rejected as a duplicate directly from SENT without being acknowledged, clientPhone, leadAttorneyName,
+        leadAttorneyEmail, handlingTeamName, handlingTeamEmail, warmTransferUnsuccessfulReason,
+        warmTransferUnsuccessfulReasonType and notes are null and customFields is empty. Acknowledging (POST
+        /referrals/{id}/acknowledge) unmasks them.
       properties:
         id:
           type: string
@@ -2634,8 +2670,8 @@ components:
           nullable: true
           description: >-
             The client's phone number from the parent case. Masked (null) for the receiving firm while the referral is
-            still SENT, or after it was withdrawn or expired directly from SENT without being acknowledged. GET
-            /cases/{id} masks the same phone as the placeholder '***-***-****' instead.
+            still SENT, or after it was withdrawn, expired or rejected as a duplicate directly from SENT without being
+            acknowledged. GET /cases/{id} masks the same phone as the placeholder '***-***-****' instead.
         settlementAmount:
           type: number
           minimum: 0
@@ -2720,7 +2756,8 @@ components:
           description: >-
             Free-text explanation when the warm transfer was unsuccessful. Only populated when
             warmTransferUnsuccessfulReasonType is OTHER. Masked (null) for the receiving firm while the referral is
-            still SENT, or after it was withdrawn or expired directly from SENT without being acknowledged.
+            still SENT, or after it was withdrawn, expired or rejected as a duplicate directly from SENT without being
+            acknowledged.
         warmTransferUnsuccessfulReasonType:
           type: string
           nullable: true
@@ -2735,7 +2772,8 @@ components:
             OTHER record a failed warm transfer. TRACKING_ONLY (sent after the fact, for tracking only) and
             SPIN_OFF_PRIMARY_TRANSFERRED (a spin-off case whose primary case was warm transferred) mean no warm transfer
             was meant to happen, and are not failures. Masked (null) for the receiving firm while the referral is still
-            SENT, or after it was withdrawn or expired directly from SENT without being acknowledged.
+            SENT, or after it was withdrawn, expired or rejected as a duplicate directly from SENT without being
+            acknowledged.
         phase:
           type: string
           nullable: true
@@ -3131,7 +3169,8 @@ components:
           description: >-
             Free-text explanation when the warm transfer was unsuccessful. Only populated when
             warmTransferUnsuccessfulReasonType is OTHER. Masked (null) for the receiving firm while the referral is
-            still SENT, or after it was withdrawn or expired directly from SENT without being acknowledged.
+            still SENT, or after it was withdrawn, expired or rejected as a duplicate directly from SENT without being
+            acknowledged.
         warmTransferUnsuccessfulReasonType:
           type: string
           nullable: true
@@ -3146,7 +3185,8 @@ components:
             OTHER record a failed warm transfer. TRACKING_ONLY (sent after the fact, for tracking only) and
             SPIN_OFF_PRIMARY_TRANSFERRED (a spin-off case whose primary case was warm transferred) mean no warm transfer
             was meant to happen, and are not failures. Masked (null) for the receiving firm while the referral is still
-            SENT, or after it was withdrawn or expired directly from SENT without being acknowledged.
+            SENT, or after it was withdrawn, expired or rejected as a duplicate directly from SENT without being
+            acknowledged.
       required:
         - id
         - referenceNumber
@@ -3245,10 +3285,10 @@ components:
       type: object
       description: >-
         Full detail of a referral received by the calling firm, with the parent case flattened in. While the referral is
-        still SENT (not yet acknowledged), and after it was withdrawn or expired directly from SENT without being
-        acknowledged, the client PII fields, title, description, notes, leadAttorneyName, leadAttorneyEmail,
-        handlingTeamName, handlingTeamEmail, warmTransferUnsuccessfulReason and warmTransferUnsuccessfulReasonType are
-        null. An admin-global key sees unmasked values.
+        still SENT (not yet acknowledged), and after it was withdrawn, expired or rejected as a duplicate directly from
+        SENT without being acknowledged, the client PII fields, title, description, notes, leadAttorneyName,
+        leadAttorneyEmail, handlingTeamName, handlingTeamEmail, warmTransferUnsuccessfulReason and
+        warmTransferUnsuccessfulReasonType are null. An admin-global key sees unmasked values.
       properties:
         id:
           type: string
@@ -3437,7 +3477,8 @@ components:
           description: >-
             Free-text explanation when the warm transfer was unsuccessful. Only populated when
             warmTransferUnsuccessfulReasonType is OTHER. Masked (null) for the receiving firm while the referral is
-            still SENT, or after it was withdrawn or expired directly from SENT without being acknowledged.
+            still SENT, or after it was withdrawn, expired or rejected as a duplicate directly from SENT without being
+            acknowledged.
         warmTransferUnsuccessfulReasonType:
           type: string
           nullable: true
@@ -3452,7 +3493,8 @@ components:
             OTHER record a failed warm transfer. TRACKING_ONLY (sent after the fact, for tracking only) and
             SPIN_OFF_PRIMARY_TRANSFERRED (a spin-off case whose primary case was warm transferred) mean no warm transfer
             was meant to happen, and are not failures. Masked (null) for the receiving firm while the referral is still
-            SENT, or after it was withdrawn or expired directly from SENT without being acknowledged.
+            SENT, or after it was withdrawn, expired or rejected as a duplicate directly from SENT without being
+            acknowledged.
         clientFeeAgreementPercentage: *ref_5
         sendingFirmPercentage:
           type: number
@@ -7582,9 +7624,9 @@ paths:
       summary: Get a received referral
       description: >-
         Full detail for a referral received by the caller's firm, including flattened case and client fields and fee
-        provenance. Client PII is masked while the referral is still SENT, and after it was withdrawn or expired
-        directly from SENT without being acknowledged; an admin-global key sees unmasked values and may read any firm's
-        referrals.
+        provenance. Client PII is masked while the referral is still SENT, and after it was withdrawn, expired or
+        rejected as a duplicate directly from SENT without being acknowledged; an admin-global key sees unmasked values
+        and may read any firm's referrals.
       tags:
         - Received Referrals
       security: *ref_42
@@ -11610,7 +11652,8 @@ paths:
         The firms that take a case, with what a firm card shows: the Send component in Salesforce lists them.
         `source=network` is your private network: partners that list the case type and state first, then partners that
         left their practice areas or states empty; `otherCount` says how many list others only (`includeOther=true` adds
-        them). `source=directory` is Network Xchange without your partners, featured firms first. `firmIds` returns the
+        them). `source=directory` is Network Xchange without your partners: the firms that take the case, featured
+        first, or, with `search`, every listed firm that matches, names that start with it first. `firmIds` returns the
         cards of given firms instead, for example the ones `GET /routing/evaluate` names. Requesting a source your firm
         cannot see returns 403 `directory_access_denied`.
       tags:
@@ -11643,7 +11686,9 @@ paths:
           schema:
             type: string
             maxLength: 100
-          description: Firm name search
+          description: >-
+            Firm name search. With source=directory it also searches the descriptions of featured firms and covers every
+            listed firm, whatever case types and states it lists; `fit` says whether the firm takes the case.
         - in: query
           name: includeOther
           schema:
@@ -12061,15 +12106,16 @@ paths:
       summary: Get case by ID
       description: >-
         Returns a single case by UUID. When the caller is the receiving firm, case details are masked while the case is
-        SENT (until the referral is acknowledged with POST /referrals/{id}/acknowledge), and also when it was withdrawn
-        or expired directly from SENT before the receiving firm acknowledged it: title is the case type and jurisdiction
-        (for example 'Personal Injury, PA'), clientFirstName is 'Referral', clientLastName is 'Details Hidden',
-        clientEmail is 'hidden@acknowledgereceipt.com', clientPhone is '***-***-****', description is 'Acknowledge
-        receipt to view full case details.' while SENT, 'This referral was withdrawn before it was acknowledged.' once
-        withdrawn and 'This referral expired before it was acknowledged.' once expired, and clientDateOfBirth, county,
-        incidentDate, warmTransferUnsuccessfulReason and warmTransferUnsuccessfulReasonType are null. The placeholders
-        are not real data: check status rather than the field values. After acknowledgment the real values are returned;
-        a referral withdrawn or expired after it was acknowledged, or from any later status, is not masked.
+        SENT (until the referral is acknowledged with POST /referrals/{id}/acknowledge), and also when it was withdrawn,
+        expired or rejected as a duplicate directly from SENT before the receiving firm acknowledged it: title is the
+        case type and jurisdiction (for example 'Personal Injury, PA'), clientFirstName is 'Referral', clientLastName is
+        'Details Hidden', clientEmail is 'hidden@acknowledgereceipt.com', clientPhone is '***-***-****', description is
+        'Acknowledge receipt to view full case details.' while SENT, 'This referral was withdrawn before it was
+        acknowledged.' once withdrawn, 'This referral expired before it was acknowledged.' once expired and 'This
+        referral was rejected before it was acknowledged.' once rejected, and clientDateOfBirth, county, incidentDate,
+        warmTransferUnsuccessfulReason and warmTransferUnsuccessfulReasonType are null. The placeholders are not real
+        data: check status rather than the field values. After acknowledgment the real values are returned; a referral
+        withdrawn or expired after it was acknowledged, or from any later status, is not masked.
       tags:
         - Cases
       security: *ref_42
@@ -13984,8 +14030,8 @@ paths:
       summary: List cases in a status
       description: >-
         Cases currently in the given status from the sent or received perspective. Titles are masked as "(Pending
-        acknowledgment)" from the received side for SENT cases, and for cases withdrawn or expired directly from SENT
-        without being acknowledged.
+        acknowledgment)" from the received side for SENT cases, and for cases withdrawn, expired or rejected as a
+        duplicate directly from SENT without being acknowledged.
       tags:
         - Analytics
       security: *ref_42
